@@ -254,5 +254,9 @@ export function createInitialState(world) {
     grade: null,
     endReason: '',
     scans: 0,
+    // Tahap 3 — station-keeping (N1): set by main.js each tick when the
+    // ship is idle (no keys, no waypoint); flyStep holds position then.
+    stationKeep: false,
+    stationKeeping: false,
   };
 }

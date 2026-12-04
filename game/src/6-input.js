@@ -7,7 +7,33 @@
 // fixed sim step by main.js.
 
 import { ATMO_THICKNESS } from './1-world.js';
-import { nearestPlanet } from './2-skim.js';
+import { nearestPlanet, depthMeters } from './2-skim.js';
+
+/** Deepest dive the waypoint autopilot accepts (N2). A deeper order is
+ * refused outright (banner) instead of yo-yoing at the band edge until
+ * it ejects: the heat budget cannot fly a 90 m dive and return — the
+ * descent alone would cook the ship. The player can still fly deeper
+ * by hand (WASD), at their own risk. */
+export const MAX_AUTO_DIVE_M = 45;
+
+/**
+ * Set a click waypoint, refusing a dive deeper than the autopilot can
+ * fly and return from. Returns true when the waypoint is set, false
+ * when the order is refused (banner set, nothing plotted).
+ */
+export function trySetWaypoint(input, state, world, point) {
+  if (world) {
+    const planet = nearestPlanet(world, point).planet;
+    if (depthMeters(point, planet) > MAX_AUTO_DIVE_M) {
+      state.banner = 'TOO DEEP FOR AUTOPILOT — FLY MANUALLY (WASD)';
+      state.bannerUntil = state.time + 2.6;
+      return false;
+    }
+  }
+  state.waypoint = point;
+  input.waypoint = point;
+  return true;
+}
 
 /** Wrap an angle difference to [-PI, PI]. */
 function wrapAngle(diff) {
@@ -118,17 +144,73 @@ export function readSteering(input, state, world) {
   }
   const wp = input.waypoint;
   if (wp) {
+    // Velocity PD seek, shared by the brake-first phase and the main
+    // approach: given the velocity error (desired minus actual), return
+    // the thrust/steer that produces it — flip-and-burn (reverse thrust)
+    // when the nose points away from the acceleration it needs.
+    function steerFor(dvx, dvy) {
+      const need = Math.sqrt(dvx * dvx + dvy * dvy);
+      if (need < 1.5) return { thrust: 0, steer: 0 };
+      const want = Math.atan2(dvy, dvx);
+      let diff = want - state.ship.angle;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      const steer = Math.max(-1, Math.min(1, diff * 2.4));
+      // Flip-and-burn: when the nose points more than ~115° away from the
+      // acceleration the ship needs (e.g. reversing out of a skim), thrust
+      // backwards at full power instead of coasting through a 1.2 s turn —
+      // coasting inward while hot is what cooked the ship in live testing.
+      // Hold the nose steady while reverse-thrusting: turning at the same
+      // time rotates the reverse-thrust vector off the braking axis and
+      // the ship keeps plunging (the old code turned while burning, and
+      // the reversal ejected at step 71 of the flip-and-burn probe).
+      // Full reverse stops a 160 u/s inward approach in ~0.6 s; half power
+      // took twice as long and left the ship exiting at heat 81.
+      if (Math.abs(diff) > 2.0) return { thrust: -1.0, steer: 0 };
+      const thrust = Math.abs(diff) < 1.2 ? Math.min(1, need / 260) : 0;
+      return { thrust, steer };
+    }
+
+    // Planet metrics for the staged dive (world present in the game;
+    // headless probes may omit it and steer directly at the waypoint).
+    let outerR = 0;
+    let blockR = 0;
+    let safeR = 0;
+    let shipDist = Infinity;
+    let wpDist = Infinity;
+    let speedNow = 0;
+    let planet = null;
+    if (world) {
+      planet = nearestPlanet(world, state.ship).planet;
+      outerR = planet.radius + ATMO_THICKNESS;
+      blockR = outerR + 60;
+      safeR = outerR + 320;
+      shipDist = Math.hypot(state.ship.x - planet.x, state.ship.y - planet.y);
+      wpDist = Math.hypot(wp.x - planet.x, wp.y - planet.y);
+      speedNow = Math.hypot(state.ship.vx, state.ship.vy);
+    }
+
+    // Arrival: a dive waypoint is a hover, not a pass-through — the
+    // deadband is tight (20 u) inside the band so the hold stays
+    // within ~7 m of its ordered depth (N3), and 40 u outside it.
+    // Clear the input copy only. The state copy stays so the tick's
+    // re-set keeps the ship station-keeping on the point (a dive
+    // waypoint is a hover, not a pass-through) — clearing both lets
+    // the ship coast on with its arrival velocity, and inside the band
+    // that drift sinks it ~10 m deeper before the player can order
+    // the exit, which is what cooked the live exit. The marker is
+    // hidden once arrived (see 4-render.js).
+    const arriveR = (world && wpDist < blockR) ? 20 : 40;
     const wdx = wp.x - state.ship.x;
     const wdy = wp.y - state.ship.y;
     const wdist = Math.sqrt(wdx * wdx + wdy * wdy);
-    if (wdist < 40) {
-      // Arrived: clear the input copy only. The state copy stays so
-      // the tick's re-set keeps the ship station-keeping on the point
-      // (a dive waypoint is a hover, not a pass-through) — clearing
-      // both lets the ship coast on with its arrival velocity, and
-      // inside the band that drift sinks it ~10 m deeper before the
-      // player can order the exit, which is what cooked the live
-      // exit. The marker is hidden once arrived (see 4-render.js).
+    // A dive hold only counts as arrived when the ship is close AND
+    // slow: arriving at 58 u/s inside the band coasts it ~16 m deeper
+    // before the hover can catch it (the capped-dive trace arrived at
+    // depth 42 on a depth-26 order). Outside the band, distance alone
+    // is enough — the ship stops on open space.
+    const arrived = wdist < arriveR && (!world || wpDist >= blockR || speedNow < 50);
+    if (arrived) {
       input.waypoint = null;
       return { thrust: 0, steer: 0 };
     }
@@ -143,39 +225,26 @@ export function readSteering(input, state, world) {
     // around the safe circle first, like a site on the far side.
     let tx = wp.x;
     let ty = wp.y;
-    let blockR = 0;
-    let outerR = 0;
-    let safeR = 0;
-    let shipDist = Infinity;
-    let wpDist = Infinity;
     let edgeTarget = false;
+    let arcTarget = false;
     if (world) {
-      const planet = nearestPlanet(world, state.ship).planet;
-      outerR = planet.radius + ATMO_THICKNESS;
-      blockR = outerR + 60;
-      safeR = outerR + 320;
-      shipDist = Math.hypot(state.ship.x - planet.x, state.ship.y - planet.y);
-      wpDist = Math.hypot(wp.x - planet.x, wp.y - planet.y);
       // Stage 1 — the intermediate target: the band-edge point on the
       // waypoint's bearing when the waypoint is inside the band. The
       // target switches to the real waypoint only once the ship is
       // close to the edge point AND slow. Outside the band this is
-      // the approach; inside, it is a retreat: a ship that blew past
-      // the edge point carrying 100+ u/s must climb back out and
-      // slow down before descending, or it arrives at the hold point
-      // hot and the exit then ejects (live: the exit still ejected
-      // after the edge crawl, because the crawl only gated the
-      // approach — a fast overshoot crossed into the band and the
-      // gate released). The edge point is a stop, not a fly-through.
+      // the approach; inside, it is a retreat — but only for a ship
+      // genuinely out of control (>120 u/s): a controlled descent
+      // runs at up to 90 u/s, and the old 40 u/s retreat threshold
+      // fought it and yo-yoed the ship at the edge (QC N2: max
+      // depth 52.5 m, eject, waypoint still set, re-dive loop).
       let ix = wp.x;
       let iy = wp.y;
       if (wpDist < blockR) {
         const wb = Math.atan2(wp.y - planet.y, wp.x - planet.x);
         const ex = planet.x + Math.cos(wb) * (outerR + 30);
         const ey = planet.y + Math.sin(wb) * (outerR + 30);
-        const spd = Math.hypot(state.ship.vx, state.ship.vy);
         const dEdge = Math.hypot(state.ship.x - ex, state.ship.y - ey);
-        const needEdge = shipDist > outerR ? (dEdge > 60 || spd > 40) : (spd > 40);
+        const needEdge = shipDist > outerR ? (dEdge > 50 || speedNow > 30) : (speedNow > 120);
         if (needEdge) {
           ix = ex;
           iy = ey;
@@ -194,6 +263,7 @@ export function readSteering(input, state, world) {
           const step = shipBearing + Math.max(-0.35, Math.min(0.35, diff));
           tx = planet.x + Math.cos(step) * safeR;
           ty = planet.y + Math.sin(step) * safeR;
+          arcTarget = true;
         } else {
           tx = ix;
           ty = iy;
@@ -202,10 +272,24 @@ export function readSteering(input, state, world) {
         tx = ix;
         ty = iy;
       }
+      // Brake first (N3): a dive ordered while the ship is barrelling
+      // along at 50+ u/s cannot bleed speed in the short run from the
+      // band edge to the dive point — the old code flew it straight
+      // in, and the exit then ejected (QC: pending +566/s, depth
+      // ~43 m on a depth-26 order, from a moving ship). On the final
+      // approach to the edge point (within 250 u of the band, never
+      // while arcing around the safe circle, never on the long transit
+      // where the braking-distance cap already governs), kill the
+      // velocity to a stop in open space first; the staged dive then
+      // starts from rest.
+      if (edgeTarget && !arcTarget && shipDist > outerR && shipDist < outerR + 250 && speedNow > 50) {
+        return steerFor(-state.ship.vx, -state.ship.vy);
+      }
     }
     const dx = tx - state.ship.x;
     const dy = ty - state.ship.y;
     const dist = Math.sqrt(dx * dx + dy * dy);
+    if (dist < 2) return { thrust: 0, steer: 0 };
     // Desired closing speed: the PD's dist*0.9 alone lets the ship
     // arrive at 300+ u/s and overshoot the waypoint by ~100 u before
     // full reverse thrust can stop it — inside the band that is 50 m
@@ -213,36 +297,21 @@ export function readSteering(input, state, world) {
     // conservative decel (quarter thrust) so the proportional controller
     // has margin: the ship can always stop at the waypoint now.
     let speed = Math.min(430, dist * 0.9, Math.sqrt(2 * 65 * dist));
-    // Speed cap for a waypoint inside the band: the shot autopilot
-    // descends at 55 u/s for the same reason — a fast dive overshoots
-    // its hold point and the exit then ejects. The cap only bites
-    // near the band (ship within 150 u of the edge); a dive ordered
-    // from open space still transits at full speed. And the edge
-    // point itself is a stop, not a fly-through: the ship must crawl
-    // to it (25 u/s) so the descent starts from ~0 velocity — a dive
-    // ordered right after a fast site approach otherwise arrives at
-    // the edge carrying 100+ u/s and blows straight past the hold
-    // point to max depth (live: 4 of 6 exits ejected).
-    if (world && wpDist < blockR && shipDist < outerR + 150) speed = Math.min(speed, 55);
+    // Speed cap for a waypoint inside the band: the descent runs at up
+    // to 90 u/s — fast enough that the heat budget survives the trip
+    // (descent heat is D^2 / 2r, so a quicker descent arrives cooler),
+    // slow enough that the braking-distance cap above always brings
+    // the ship to the hold point near rest. And the edge point itself
+    // is a stop, not a fly-through: the ship must crawl to it (25 u/s)
+    // so the descent starts from ~0 velocity — a dive ordered right
+    // after a fast site approach otherwise arrives at the edge
+    // carrying 100+ u/s and blows straight past the hold point to
+    // max depth (live: 4 of 6 exits ejected).
+    if (world && wpDist < blockR && shipDist < outerR + 150) speed = Math.min(speed, 90);
     if (world && edgeTarget && dist < 150) speed = Math.min(speed, 25);
     const dvx = (dx / dist) * speed - state.ship.vx;
     const dvy = (dy / dist) * speed - state.ship.vy;
-    const need = Math.sqrt(dvx * dvx + dvy * dvy);
-    if (need < 1.5) return { thrust: 0, steer: 0 };
-    const want = Math.atan2(dvy, dvx);
-    let diff = want - state.ship.angle;
-    while (diff > Math.PI) diff -= Math.PI * 2;
-    while (diff < -Math.PI) diff += Math.PI * 2;
-    const steer = Math.max(-1, Math.min(1, diff * 2.4));
-    // Flip-and-burn: when the nose points more than ~115° away from the
-    // acceleration the ship needs (e.g. reversing out of a skim), thrust
-    // backwards at full power instead of coasting through a 1.2 s turn —
-    // coasting inward while hot is what cooked the ship in live testing.
-    // Full reverse stops a 160 u/s inward approach in ~0.6 s; half power
-    // took twice as long and left the ship exiting at heat 81.
-    if (Math.abs(diff) > 2.0) return { thrust: -1.0, steer };
-    const thrust = Math.abs(diff) < 1.2 ? Math.min(1, need / 260) : 0;
-    return { thrust, steer };
+    return steerFor(dvx, dvy);
   }
   return { thrust: 0, steer: 0 };
 }

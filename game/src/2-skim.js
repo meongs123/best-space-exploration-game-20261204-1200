@@ -77,6 +77,9 @@ export function nearestPlanet(world, ship) {
 export const THRUST_ACCEL = 260;
 export const MAX_SPEED = 430;
 export const GRAVITY_PULL = 26;
+/** Gravity reaches 3.5x a planet's radius (N1: the travel approach point
+ * must sit outside this, or an idle ship sinks into the band). */
+export const GRAVITY_RANGE_MULT = 3.5;
 
 /** Outer edge of a planet's atmosphere band, in world units. */
 export function atmoOuterRadius(planet) {
@@ -137,6 +140,12 @@ export function skimStep(state, planet, dt) {
       ship.vx = nx * EJECT_PUSH;
       ship.vy = ny * EJECT_PUSH;
       state.ejectCooldown = 1.2;
+      // N2: an eject cancels the ship's orders — the waypoint that flew
+      // it into the band is gone, so the autopilot never re-dives the
+      // same point on its own and the eject cannot loop. (The travel
+      // waypoint is exempt: it sits outside the band, so an eject
+      // mid-travel cannot strand the course — arrival still fires.)
+      if (state.waypoint && state.waypoint !== state.travelWaypoint) state.waypoint = null;
       state.banner = 'OVERHEAT — EJECTED! PENDING FUEL LOST';
       state.bannerUntil = state.time + 2.6;
       state.popup = `-${lost} FUEL LOST · HULL -${EJECT_HULL_DAMAGE}`;
@@ -194,12 +203,41 @@ export function flyStep(state, planet, thrust, steer, dt) {
     state.thrusting = false;
     state.reverseThrust = false;
   }
-  // Gentle gravity toward the planet inside 3x its radius.
+  // Gentle gravity toward the planet inside 3.5x its radius.
   const dist = distanceTo(ship, planet);
-  if (dist > planet.radius && dist < planet.radius * 3.5) {
+  let gravX = 0;
+  let gravY = 0;
+  if (dist > planet.radius && dist < planet.radius * GRAVITY_RANGE_MULT) {
     const pull = GRAVITY_PULL * (planet.radius / dist);
-    ship.vx += ((planet.x - ship.x) / dist) * pull * dt;
-    ship.vy += ((planet.y - ship.y) / dist) * pull * dt;
+    gravX = ((planet.x - ship.x) / dist) * pull;
+    gravY = ((planet.y - ship.y) / dist) * pull;
+    ship.vx += gravX * dt;
+    ship.vy += gravY * dt;
+  }
+  // Station-keeping (N1): an idle ship — no waypoint, no manual input,
+  // main.js sets state.stationKeep — holds its position instead of
+  // sinking into the band on gravity alone. The autopilot fires just
+  // enough counter-thrust to cancel gravity and damp residual drift,
+  // burning fuel in proportion to the thrust used: a hold at the
+  // approach point costs ~0.2 fuel/s, a hold against a 320 u/s eject
+  // push a few fuel to stop. It never fires during the eject cooldown,
+  // so an eject still carries the ship clear of the band first.
+  if (state.stationKeep && thrust === 0 && state.ejectCooldown <= 0 && ship.fuel > 0) {
+    let ax = -gravX - ship.vx * 1.0;
+    let ay = -gravY - ship.vy * 1.0;
+    const mag = Math.hypot(ax, ay);
+    if (mag > THRUST_ACCEL) { ax = (ax / mag) * THRUST_ACCEL; ay = (ay / mag) * THRUST_ACCEL; }
+    const used = Math.hypot(ax, ay) / THRUST_ACCEL;
+    if (used > 0.001) {
+      ship.vx += ax * dt;
+      ship.vy += ay * dt;
+      ship.fuel = Math.max(0, ship.fuel - THRUST_FUEL_PER_S * used * dt);
+      state.stationKeeping = true;
+    } else {
+      state.stationKeeping = false;
+    }
+  } else {
+    state.stationKeeping = false;
   }
   // Soft drag so drift stays readable, then integrate.
   ship.vx *= 1 - 0.12 * dt;

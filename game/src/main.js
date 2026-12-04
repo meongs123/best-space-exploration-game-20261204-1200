@@ -8,11 +8,11 @@
 // is set after the first render, so a headless capture can wait on it.
 
 import { generateWorld, createInitialState, SEED, ATMO_THICKNESS } from './1-world.js';
-import { flyStep, skimStep, recomputeScore, TANK_MAX, nearestPlanet, travelCostFor, TRAVEL_RESERVE, gradeMultiplier, isCharted } from './2-skim.js';
+import { flyStep, skimStep, recomputeScore, TANK_MAX, nearestPlanet, travelCostFor, TRAVEL_RESERVE, gradeMultiplier, isCharted, GRAVITY_RANGE_MULT } from './2-skim.js';
 import { nearestScannableSite, scanSite, logDiscovery } from './3-scan.js';
 import { drawWorld, bakeShipSprite, bakePlanetSprite, VIEW_W, VIEW_H } from './4-render.js';
 import { drawHud, drawChart, drawTitle, drawEnd, chartPlanetAt } from './5-hud.js';
-import { attachInput, readSteering, clearPresses } from './6-input.js';
+import { attachInput, readSteering, clearPresses, trySetWaypoint } from './6-input.js';
 import { stageShot, STEP } from './7-shots.js';
 
 const canvas = document.getElementById('game');
@@ -77,6 +77,10 @@ game.step = function stepGame(thrust, steer) {
     if (ev.type === 'eject') {
       logDiscovery(state, `EJECTED at heat 100 — lost ${ev.lost} pending fuel, hull -15`);
       recomputeScore(state);
+      // N2: the eject already cleared state.waypoint in skimStep; drop
+      // the input copy too, or the autopilot would steer straight back
+      // to the dive point that just cooked the ship.
+      if (game.input) game.input.waypoint = null;
     }
   }
   // Arrival: the plotted destination is reached when the ship comes
@@ -89,7 +93,10 @@ game.step = function stepGame(thrust, steer) {
   if (state.travelTarget !== null) {
     const target = world.planets[state.travelTarget];
     const d = Math.hypot(state.ship.x - target.x, state.ship.y - target.y);
-    if (d < target.radius + ATMO_THICKNESS + 600) {
+    // Arrival: within the gravity range + 600 of the destination — the
+    // approach point (gravity range + 400, N1) sits inside this radius,
+    // so arrival fires when the ship reaches it and stops there.
+    if (d < target.radius * GRAVITY_RANGE_MULT + 600) {
       state.travelTarget = null;
       if (state.waypoint === state.travelWaypoint) {
         state.waypoint = null;
@@ -104,10 +111,10 @@ game.step = function stepGame(thrust, steer) {
     }
   }
   // A click sets the waypoint (in world coordinates, via the camera).
+  // Deep dives are refused by trySetWaypoint (N2) instead of plotted.
   if (game.input && game.input.clickWorld) {
-    state.waypoint = game.input.clickWorld;
+    trySetWaypoint(game.input, state, world, game.input.clickWorld);
     game.input.clickWorld = null;
-    game.input.waypoint = state.waypoint;
   }
   // Lose: hull gone, or stranded (no fuel, out of reach of any skim).
   if (state.ship.hull <= 0 && state.phase === 'play') {
@@ -122,9 +129,10 @@ game.step = function stepGame(thrust, steer) {
       state.grade = 'D';
     }
   }
-  // Win: full atlas (96/96) — reachable once Tahap 2 opens travel to the
-  // other eleven worlds; in Tahap 1 the atlas caps at Ember's 8 sites.
-  if (state.atlas >= 96 && state.phase === 'play') {
+  // Win: full atlas (96/96) AND the ship at the Far Light — the atlas
+  // is only complete when the survey ends where it is named to end.
+  // (Tahap 2: atlas>=96 alone; Tahap 3 adds the Far Light leg.)
+  if (state.atlas >= 96 && state.currentPlanet === 11 && state.phase === 'play') {
     state.phase = 'win';
     state.grade = 'S';
   }
@@ -179,10 +187,14 @@ function setCourse(index) {
   }
   state.ship.fuel -= cost;
   state.travelTarget = index;
-  // Approach point: just outside the band, on the bearing from the
-  // planet toward the ship, so the autopilot arrives from open space.
+  // Approach point: outside the destination's gravity range, on the
+  // bearing from the planet toward the ship, so the autopilot arrives
+  // from open space — and an idle ship after arrival is never pulled
+  // into the band (N1: the old point sat inside gravity range and the
+  // ship sank, ejected, and sank again). Arrival fires at gravity
+  // range + 600, which contains this point.
   const bearing = Math.atan2(state.ship.y - target.y, state.ship.x - target.x);
-  const approach = target.radius + ATMO_THICKNESS + 400;
+  const approach = target.radius * GRAVITY_RANGE_MULT + 400;
   state.waypoint = {
     x: target.x + Math.cos(bearing) * approach,
     y: target.y + Math.sin(bearing) * approach,
@@ -235,6 +247,10 @@ function tick() {
     }
     if (input.waypoint === null && state.waypoint) input.waypoint = state.waypoint;
     const { thrust, steer } = readSteering(input, state, world);
+    // Station-keeping (N1): idle means no keys, no waypoint — the ship
+    // holds position instead of sinking on gravity. Set here, after
+    // the waypoint re-arm above, so a dive hover never counts as idle.
+    state.stationKeep = input.keys.size === 0 && !input.waypoint && !state.waypoint;
     game.step(thrust, steer);
     if (input.restartPressed) game.reset();
   }

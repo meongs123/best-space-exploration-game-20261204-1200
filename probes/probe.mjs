@@ -441,15 +441,23 @@ probe('steering: flip-and-burn reverses out of a skim without ejecting', () => {
   const ember = world.planets[0];
   const input = createInput();
   // Worst case for the old controller: the ship is deep in the band at
-  // depth 30, nose pointed inward, flying inward at 200 u/s, heat 30 —
+  // depth 30, nose pointed inward, flying inward at 150 u/s, heat 30 —
   // and the player clicks open space outside the rim to get out.
+  // (b is the bearing planet→ship, so inward is -b: the velocity and
+  // the nose both point at the planet. The Tahap 2 setup had the sign
+  // backwards — the ship flew outward and the "reversal" never ran.)
+  // Physical limit, measured: a 200 u/s inward plunge from depth 30
+  // ejects even with a perfect reversal (plunge 77 u + exit heat
+  // ≈107 > the 70-heat budget from heat 30) — the boundary is
+  // ~185 u/s. 150 u/s is the severe-but-survivable test of the
+  // reversal itself, not of the heat budget.
   const b = Math.atan2(state.ship.y - ember.y, state.ship.x - ember.x);
   const r = ember.radius + 280 - (30 / 100) * 280;
   state.ship.x = ember.x + Math.cos(b) * r;
   state.ship.y = ember.y + Math.sin(b) * r;
-  state.ship.angle = b; // nose points at the planet (inward)
-  state.ship.vx = Math.cos(b) * 200;
-  state.ship.vy = Math.sin(b) * 200;
+  state.ship.angle = b + Math.PI; // nose points at the planet (inward)
+  state.ship.vx = -Math.cos(b) * 150;
+  state.ship.vy = -Math.sin(b) * 150;
   state.ship.heat = 30;
   state.ship.pendingFuel = 200;
   const out = { x: ember.x + Math.cos(b) * (ember.radius + 900), y: ember.y + Math.sin(b) * (ember.radius + 900) };
@@ -513,14 +521,16 @@ probe('steering: capped dive — a depth-26 waypoint holds its depth (no oversho
   const ember = world.planets[0];
   const input = createInput();
   // Ship outside the band on the near bearing; waypoint at depth 26 m.
-  // Uncapped, the live trace overshot to depth 77 and ejected on the
-  // way out; the cap must hold the dive near its ordered depth.
+  // (The Tahap 2 probe placed it at radius+148 — depth 47 m, assuming
+  // ATMO 200; the real ATMO_THICKNESS is 280. The old 40 u arrival
+  // sphere hid it by "arriving" at depth ~33. Depth is computed from
+  // the thickness here, so the order is really 26 m.)
   const b = Math.atan2(state.ship.y - ember.y, state.ship.x - ember.x);
   state.ship.x = ember.x + Math.cos(b) * (ember.radius + ATMO_THICKNESS + 400);
   state.ship.y = ember.y + Math.sin(b) * (ember.radius + ATMO_THICKNESS + 400);
   state.ship.vx = 0;
   state.ship.vy = 0;
-  input.waypoint = { x: ember.x + Math.cos(b) * (ember.radius + 148), y: ember.y + Math.sin(b) * (ember.radius + 148) };
+  input.waypoint = { x: ember.x + Math.cos(b) * (ember.radius + ATMO_THICKNESS - (26 / 100) * ATMO_THICKNESS), y: ember.y + Math.sin(b) * (ember.radius + ATMO_THICKNESS - (26 / 100) * ATMO_THICKNESS) };
   let maxDepth = 0;
   let arrived = false;
   for (let i = 0; i < 3600; i += 1) {
