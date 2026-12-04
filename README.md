@@ -151,30 +151,8 @@ the shop screen says so on every row.
 - Known gaps (honest): a depth-26 dive from a moving ship
   overshoots to ~36 m (momentum); a first-time player who dives deep
   and dawdles ejects — the hook's risk/reward, by design.
-- `game/` 144 KiB (≤48 MiB), `index.html` 1,247 B (≤1 MiB),
+- `game/` 134.674 B (≤48 MiB), `index.html` 1,247 B (≤1 MiB),
   dossier 556,172 B, 2 runs byte-identical.
-
-- Travel live: Ember → Verdant (2,832 u, 24 fuel, arrived 5.8 s,
-  hull 100) and Azure; chart plots courses with the cost shown;
-  arrival logged; skim/scan/render/HUD follow the nearest planet.
-- M1: `PENDING n` beside rate/depth while skimming; `BANKED +n`
-  kept 2 s after the bank. M4: bank banner + popup verified live
-  (`BANKED +1148 FUEL`). m1–m6 all fixed (grade multiplier ×1.0–×1.8
-  on fuel only; minimap labels; opaque HUD; shot 4 returns an error;
-  Ember relic comment; FUEL `/1000` spacing).
-- Charted-rim gate: only Ember/Verdant/Azure travelable; the other
-  nine worlds are `uncharted` until Tahap 3 (win + upgrades stay
-  Tahap 3 by design, not by accident).
-- Probes: **24/24 PASS** (`node22 probes/probe.mjs`) — world hash
-  still **51664ad0**.
-- Live play (headless Chromium): 0 console errors, 0.49–0.61 ms/frame.
-- Screenshots: `1-cover-skim.jpg` (89,905 B), `2-chart.jpg`
-  (58,481 B — star chart, 12 planets, real run `?shot=2`),
-  `3-heat.jpg` (89,226 B — depth 57 m, heat 90.6, PENDING 1087,
-  real run `?shot=3`).
-- Known gaps (honest): win still unreachable (atlas caps 24/96),
-  no upgrades, no surface collision, M2/M3 polish pending — all
-  Tahap 3. Do not submit this commit as an entry yet.
 
 ## Tahap 1 status (4 Des 2026, ~19:10–20:15 WIB)
 

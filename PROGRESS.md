@@ -335,7 +335,7 @@ Anchor kit init: `makefun anchor 9e00735431ed6aebe70ef0e40dbb3edaecc685c4 round 
 | Shot 3 (`?shot=3`) | frozen, 521 steps, depth 57.05 m, heat 90.62, pending 1087.4, hull 100 |
 | Shot 4 (`?shot=4`) | frozen, 43,080 steps, **phase win, atlas 96/96, score 13,848**, grade S, fuel 918, hull 100 |
 | Screenshots | `1-cover-skim.jpg` **91,466 B** (sha `73860e07…`); `2-chart.jpg` **63,705 B** (sha `33978831…`); `3-heat.jpg` **92,848 B** (sha `900ae854…`); `4-win.jpg` **64,472 B** (sha `6b5c6bdf…`) — all 1280×720, ≤256 KiB, each captured 2× byte-identical |
-| `game/` size | 144 KiB (≤48 MiB), `index.html` 1,247 B (≤1 MiB) |
+| `game/` size | 134.674 B (≤48 MiB), `index.html` 1,247 B (≤1 MiB) |
 | `main.ts` dossier run | exit 0, `dossier.json` **556,172 bytes**; **2 runs byte-identical** (output trees identical) |
 | Console errors, all live runs + all shots | **0** |
 

@@ -45,8 +45,8 @@ function wrapAngle(diff) {
 /**
  * Closest approach of the segment A→B to point C, in world units.
  * Tells whether a straight waypoint flight would cut through a planet's
- * atmosphere band (or the planet itself — there is no surface collision,
- * so the controller must not aim through one).
+ * atmosphere band (or the planet itself — surface collision exists
+ * (push-out + hull -5); the controller still avoids aiming through one).
  */
 function segmentClosestApproach(ax, ay, bx, by, cx, cy) {
   const abx = bx - ax;
