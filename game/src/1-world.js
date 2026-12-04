@@ -258,5 +258,9 @@ export function createInitialState(world) {
     // ship is idle (no keys, no waypoint); flyStep holds position then.
     stationKeep: false,
     stationKeeping: false,
+    // Tahap 3 — surface collision: seconds until the next graze can
+    // damage the hull, and the running count of grazes.
+    collisionCooldown: 0,
+    collisions: 0,
   };
 }

@@ -434,6 +434,50 @@ probe('steering: waypoint autopilot brakes — no plunge through the band', () =
   console.log(`  measured: arrived at the depth-30 waypoint, closest approach ${minDist.toFixed(0)} u from centre (surface ${ember.radius}), hull 100, heat ${state.ship.heat.toFixed(0)}`);
 });
 
+probe('collision: ship cannot pass through a planet — bounced at the surface', () => {
+  const world = generateWorld(SEED);
+  const state = createInitialState(world);
+  const ember = world.planets[0];
+  // Phase 1: teleported to the exact centre — one flyStep must push the
+  // ship out to the surface, not leave it inside.
+  state.ship.x = ember.x;
+  state.ship.y = ember.y;
+  state.ship.vx = 0;
+  state.ship.vy = 0;
+  flyStep(state, ember, 0, 0, DT);
+  let d = Math.hypot(state.ship.x - ember.x, state.ship.y - ember.y);
+  assert.ok(Math.abs(d - ember.radius) < 0.01, `centre push-out left ship at ${d.toFixed(1)} u (surface ${ember.radius})`);
+  assert.equal(state.ship.hull, 95, `hull ${state.ship.hull} after one graze`);
+  assert.equal(state.collisions, 1, `collisions ${state.collisions}`);
+  // Phase 2: fly at the centre at full thrust from 1500 u out — the ship
+  // must bounce off the surface, never cross it (QC2 measured minDist
+  // 211 u < radius 368 u on Verdant: straight through the planet).
+  state.ship.x = ember.x + 1500;
+  state.ship.y = ember.y;
+  state.ship.vx = 0;
+  state.ship.vy = 0;
+  state.ship.hull = 100;
+  state.ship.heat = 0;
+  state.collisions = 0;
+  state.collisionCooldown = 0;
+  let minDist = Infinity;
+  let grazed = false;
+  for (let i = 0; i < 3600; i += 1) {
+    const mv = seek(state, ember.x, ember.y, 430);
+    flyStep(state, ember, mv.thrust, mv.steer, DT);
+    skimStep(state, ember, DT);
+    state.time += DT;
+    d = Math.hypot(state.ship.x - ember.x, state.ship.y - ember.y);
+    if (d < minDist) minDist = d;
+    if (state.collisions >= 1) { grazed = true; break; }
+    assert.ok(state.ship.hull > 0, 'ship died before reaching the surface');
+  }
+  assert.ok(grazed, 'ship never reached the surface');
+  assert.ok(minDist >= ember.radius - 0.01, `ship passed through the surface (min dist ${minDist.toFixed(1)} < radius ${ember.radius})`);
+  assert.equal(state.ship.hull, 95, `hull ${state.ship.hull} after the bounce`);
+  console.log(`  measured: centre push-out to ${ember.radius} u, hull 100 -> 95, collisions 1; full-thrust approach min dist ${minDist.toFixed(1)} u (>= surface ${ember.radius}), hull 95`);
+});
+
 probe('steering: flip-and-burn reverses out of a skim without ejecting', () => {
   const world = generateWorld(SEED);
   const state = createInitialState(world);

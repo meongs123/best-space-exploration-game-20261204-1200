@@ -78,6 +78,10 @@ export function nearestPlanet(world, ship) {
 export const THRUST_ACCEL = 260;
 export const MAX_SPEED = 430;
 export const GRAVITY_PULL = 26;
+/** Surface contact costs 5 hull per hit (Tahap 3 collision response). */
+export const COLLISION_HULL_DAMAGE = 5;
+/** Seconds between damage ticks while the ship grinds the surface. */
+export const COLLISION_COOLDOWN_S = 0.6;
 /** Gravity reaches 3.5x a planet's radius (N1: the travel approach point
  * must sit outside this, or an idle ship sinks into the band). */
 export const GRAVITY_RANGE_MULT = 3.5;
@@ -250,6 +254,33 @@ export function flyStep(state, planet, thrust, steer, dt) {
   }
   ship.x += ship.vx * dt;
   ship.y += ship.vy * dt;
+  // Surface collision (Tahap 3): the ship may not pass through a planet.
+  // On contact it is pushed back out to the surface, the inward radial
+  // velocity is reflected at half strength (a bounce, not a stop), and
+  // the hull takes 5 damage — at most once per 0.6 s, so grinding along
+  // the surface drains the hull instead of deleting it in one frame.
+  // A depth-100 skim sits exactly ON the surface (dist == radius) and
+  // does not trigger; only penetration below the surface does.
+  if (state.collisionCooldown > 0) state.collisionCooldown -= dt;
+  const surfDist = distanceTo(ship, planet);
+  if (surfDist < planet.radius) {
+    const nx = surfDist > 1 ? (ship.x - planet.x) / surfDist : 1;
+    const ny = surfDist > 1 ? (ship.y - planet.y) / surfDist : 0;
+    ship.x = planet.x + nx * planet.radius;
+    ship.y = planet.y + ny * planet.radius;
+    const vr = ship.vx * nx + ship.vy * ny;
+    if (vr < 0) {
+      ship.vx -= 1.5 * vr * nx;
+      ship.vy -= 1.5 * vr * ny;
+    }
+    if (state.collisionCooldown <= 0) {
+      ship.hull = Math.max(0, ship.hull - COLLISION_HULL_DAMAGE);
+      state.collisionCooldown = COLLISION_COOLDOWN_S;
+      state.collisions = (state.collisions ?? 0) + 1;
+      state.banner = 'HULL GRAZE — SURFACE CONTACT';
+      state.bannerUntil = state.time + 1.6;
+    }
+  }
   // Trail puffs while thrusting (spawned on sim steps: deterministic).
   if (state.thrusting) {
     const tx = ship.x - Math.cos(ship.angle) * 26;
