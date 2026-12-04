@@ -26,6 +26,42 @@ export const SCAN_FUEL = 25;
 export const TANK_MAX = 1000;
 /** Pending fuel caps at two full tanks: one dive can never bank more. */
 export const PENDING_MAX = 2000;
+
+/**
+ * Fuel-grade skim multiplier (Tahap 2, QC m1: grades were cosmetic).
+ * Higher grades scoop faster per metre of depth; heat rate is unchanged,
+ * so a higher grade is strictly more fuel per unit of heat — the reason
+ * to burn fuel travelling to a far, high-grade world. Grade 1 is the
+ * baseline: skimRates(depth) with no grade still reads +12 fuel / +1
+ * heat per metre, so every Tahap 1 probe number is unchanged.
+ */
+export const GRADE_MULT = { 1: 1.0, 2: 1.1, 3: 1.2, 4: 1.3, 5: 1.4, 6: 1.5, 7: 1.6, 8: 1.8 };
+
+/** Skim multiplier for a fuel grade (unknown grades fall back to 1.0). */
+export function gradeMultiplier(grade) {
+  return GRADE_MULT[grade] ?? 1.0;
+}
+
+/** Plotting a course between planets costs fuel, by distance. */
+export const TRAVEL_BASE_COST = 10;
+export const TRAVEL_COST_PER_200U = 1;
+export const TRAVEL_RESERVE = 25;
+export function travelCostFor(dist) {
+  return TRAVEL_BASE_COST + Math.floor(dist / 200) * TRAVEL_COST_PER_200U;
+}
+
+/** The planet nearest the ship (by centre distance), with its index. */
+export function nearestPlanet(world, ship) {
+  let best = null;
+  let bestIndex = 0;
+  let bestDist = Infinity;
+  for (let i = 0; i < world.planets.length; i += 1) {
+    const p = world.planets[i];
+    const d = distanceTo(ship, p);
+    if (d < bestDist) { bestDist = d; best = p; bestIndex = i; }
+  }
+  return { planet: best, index: bestIndex, dist: bestDist };
+}
 export const THRUST_ACCEL = 260;
 export const MAX_SPEED = 430;
 export const GRAVITY_PULL = 26;
@@ -55,8 +91,8 @@ export function depthMeters(ship, planet) {
 }
 
 /** Live scoop rate at a depth: fuel per second, and heat per second. */
-export function skimRates(depth) {
-  return { fuelPerSec: SKIM_FUEL_PER_M * depth, heatPerSec: SKIM_HEAT_PER_M * depth };
+export function skimRates(depth, grade = 1) {
+  return { fuelPerSec: SKIM_FUEL_PER_M * depth * gradeMultiplier(grade), heatPerSec: SKIM_HEAT_PER_M * depth };
 }
 
 /**
@@ -73,7 +109,7 @@ export function skimStep(state, planet, dt) {
   const inBand = depth > 0;
 
   if (inBand) {
-    const rates = skimRates(depth);
+    const rates = skimRates(depth, planet.grade);
     ship.pendingFuel = Math.min(PENDING_MAX, ship.pendingFuel + rates.fuelPerSec * dt);
     ship.heat += rates.heatPerSec * dt;
     if (ship.heat >= HEAT_MAX) {
@@ -108,6 +144,10 @@ export function skimStep(state, planet, dt) {
       state.bannerUntil = state.time + 2.2;
       state.popup = `BANKED +${amount} FUEL`;
       state.popupUntil = state.time + 2.2;
+      // M1: keep the banked amount readable after the bank — the HUD
+      // shows "BANKED +n" in the FUEL panel until this time passes.
+      state.lastBanked = amount;
+      state.lastBankedUntil = state.time + 2.0;
     }
   }
 

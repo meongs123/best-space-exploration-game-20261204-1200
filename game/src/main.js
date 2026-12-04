@@ -7,11 +7,11 @@
 // (?shot=N) the scene is staged synchronously at boot and window.__shotReady
 // is set after the first render, so a headless capture can wait on it.
 
-import { generateWorld, createInitialState, SEED } from './1-world.js';
-import { flyStep, skimStep, recomputeScore, TANK_MAX } from './2-skim.js';
+import { generateWorld, createInitialState, SEED, ATMO_THICKNESS } from './1-world.js';
+import { flyStep, skimStep, recomputeScore, TANK_MAX, nearestPlanet, travelCostFor, TRAVEL_RESERVE, gradeMultiplier } from './2-skim.js';
 import { nearestScannableSite, scanSite, logDiscovery } from './3-scan.js';
 import { drawWorld, bakeShipSprite, bakePlanetSprite, VIEW_W, VIEW_H } from './4-render.js';
-import { drawHud, drawChart, drawTitle, drawEnd } from './5-hud.js';
+import { drawHud, drawChart, drawTitle, drawEnd, chartPlanetAt } from './5-hud.js';
 import { attachInput, readSteering, clearPresses } from './6-input.js';
 import { stageShot, STEP } from './7-shots.js';
 
@@ -40,7 +40,10 @@ function buildGame() {
   game.state = createInitialState(game.world);
   game.sprites = {
     ship: bakeShipSprite(),
-    planets: [bakePlanetSprite(game.world.planets[0])],
+    // Planet sprites bake lazily on first sight (see 4-render.js);
+    // Ember is baked up front so the first frame is complete.
+    planets: { 0: bakePlanetSprite(game.world.planets[0]) },
+    planetOrder: [0],
   };
   game.cam.x = game.state.ship.x;
   game.cam.y = game.state.ship.y;
@@ -58,10 +61,14 @@ game.reset = function resetGame() {
  */
 game.step = function stepGame(thrust, steer) {
   const { world, state } = game;
-  const ember = world.planets[0];
+  // Tahap 2: the ship flies, skims and scans around the NEAREST planet,
+  // not Ember — travel only works if every system follows the ship.
+  const near = nearestPlanet(world, state.ship);
+  const planet = near.planet;
+  state.currentPlanet = near.index;
   state.time += STEP;
-  flyStep(state, ember, thrust, steer, STEP);
-  const events = skimStep(state, ember, STEP);
+  flyStep(state, planet, thrust, steer, STEP);
+  const events = skimStep(state, planet, STEP);
   for (const ev of events) {
     if (ev.type === 'banked') {
       logDiscovery(state, `Banked +${ev.amount} fuel at the rim`);
@@ -69,6 +76,22 @@ game.step = function stepGame(thrust, steer) {
     }
     if (ev.type === 'eject') {
       logDiscovery(state, `EJECTED at heat 100 — lost ${ev.lost} pending fuel, hull -15`);
+      recomputeScore(state);
+    }
+  }
+  // Arrival: the plotted destination is reached when the ship comes
+  // within the planet's outer band + 600 units of its centre.
+  if (state.travelTarget !== null) {
+    const target = world.planets[state.travelTarget];
+    const d = Math.hypot(state.ship.x - target.x, state.ship.y - target.y);
+    if (d < target.radius + ATMO_THICKNESS + 600) {
+      state.travelTarget = null;
+      state.waypoint = null;
+      if (game.input) game.input.waypoint = null;
+      state.currentPlanet = target.index;
+      logDiscovery(state, `Arrived at ${target.name} — ${target.gradeName} fuel ×${gradeMultiplier(target.grade).toFixed(1)}`);
+      state.popup = `ARRIVED — ${target.name.toUpperCase()}`;
+      state.popupUntil = state.time + 2.4;
       recomputeScore(state);
     }
   }
@@ -84,8 +107,8 @@ game.step = function stepGame(thrust, steer) {
     state.endReason = 'Hull breached in the atmosphere. The survey ends here.';
     state.grade = 'D';
   } else if (state.ship.fuel <= 0 && state.ship.pendingFuel < 1 && state.phase === 'play') {
-    const d = Math.hypot(state.ship.x - ember.x, state.ship.y - ember.y);
-    if (d > ember.radius + 280 + 600) {
+    const d = Math.hypot(state.ship.x - planet.x, state.ship.y - planet.y);
+    if (d > planet.radius + ATMO_THICKNESS + 600) {
       state.phase = 'lose';
       state.endReason = 'Stranded — tanks dry, no planet in reach.';
       state.grade = 'D';
@@ -101,7 +124,7 @@ game.step = function stepGame(thrust, steer) {
 
 function render() {
   const { world, state } = game;
-  const ember = world.planets[0];
+  const planet = nearestPlanet(world, state.ship).planet;
   // Camera chases the ship with a little smoothing.
   const k = Math.min(1, 8 * STEP);
   game.cam.x += (state.ship.x - game.cam.x) * k;
@@ -109,20 +132,62 @@ function render() {
   drawWorld(ctx, world, state, game.sprites, game.cam, state.time);
   if (state.phase === 'title') drawTitle(ctx);
   else if (state.phase === 'win' || state.phase === 'lose') {
-    drawHud(ctx, world, state, ember);
+    drawHud(ctx, world, state, planet);
     drawEnd(ctx, state);
   } else {
-    drawHud(ctx, world, state, ember);
+    drawHud(ctx, world, state, planet);
     if (state.chartOpen) drawChart(ctx, world, state);
   }
 }
+
+/**
+ * Plot a course to planet `index` from the star chart (Tahap 2 travel).
+ * The course costs fuel by distance and needs a 25-fuel reserve to scan
+ * on arrival; the waypoint autopilot then flies the ship there. Returns
+ * true when the course is set. Exposed as game.setCourse for the
+ * headless harness and the probes.
+ */
+function setCourse(index) {
+  const { world, state } = game;
+  const target = world.planets[index];
+  if (!target || state.phase !== 'play') return false;
+  if (index === state.currentPlanet) {
+    state.chartOpen = false;
+    return false;
+  }
+  const dist = Math.hypot(target.x - state.ship.x, target.y - state.ship.y);
+  const cost = travelCostFor(dist);
+  if (state.ship.fuel < cost + TRAVEL_RESERVE) {
+    state.banner = `NEED ${cost + TRAVEL_RESERVE} FUEL TO PLOT COURSE — SKIM FIRST`;
+    state.bannerUntil = state.time + 2.2;
+    return false;
+  }
+  state.ship.fuel -= cost;
+  state.travelTarget = index;
+  // Approach point: just outside the band, on the bearing from the
+  // planet toward the ship, so the autopilot arrives from open space.
+  const bearing = Math.atan2(state.ship.y - target.y, state.ship.x - target.x);
+  const approach = target.radius + ATMO_THICKNESS + 400;
+  state.waypoint = {
+    x: target.x + Math.cos(bearing) * approach,
+    y: target.y + Math.sin(bearing) * approach,
+  };
+  if (game.input) game.input.waypoint = state.waypoint;
+  const from = world.planets[state.currentPlanet];
+  logDiscovery(state, `Course set: ${from.name} → ${target.name} — ${cost} fuel plotted, ${Math.round(dist)} u`);
+  state.popup = `COURSE SET — ${target.name.toUpperCase()} (${cost} FUEL)`;
+  state.popupUntil = state.time + 2.4;
+  state.chartOpen = false;
+  return true;
+}
+game.setCourse = setCourse;
 
 /** One live-loop tick: poll input, step the sim, render, track frame time. */
 function tick() {
   const t0 = performance.now();
   const input = game.input;
   const { state, world } = game;
-  const ember = world.planets[0];
+  const planet = nearestPlanet(world, state.ship).planet;
 
   if (state.phase === 'title') {
     if (input.launchPressed || input.clickWorld) {
@@ -134,13 +199,21 @@ function tick() {
     if (input.restartPressed) game.reset();
   } else {
     if (input.chartPressed) state.chartOpen = !state.chartOpen;
+    // A click on the open star chart plots a course — it never also
+    // drops a waypoint (the chart covers the whole screen).
+    if (state.chartOpen && input.clickScreen) {
+      const idx = chartPlanetAt(world, input.clickScreen.x, input.clickScreen.y);
+      if (idx >= 0) setCourse(idx);
+      input.clickWorld = null;
+      input.clickScreen = null;
+    }
     if (input.clearWaypointPressed) {
       state.waypoint = null;
       input.waypoint = null;
     }
     if (input.scanPressed) {
-      const site = nearestScannableSite(state, ember);
-      if (site) scanSite(state, ember, site);
+      const site = nearestScannableSite(state, planet);
+      if (site) scanSite(state, planet, site);
     }
     if (input.waypoint === null && state.waypoint) input.waypoint = state.waypoint;
     const { thrust, steer } = readSteering(input, state);
@@ -169,11 +242,18 @@ if (shotMode) {
   const report = stageShot(shotName, game);
   game.shotReport = report;
   window.__shotReport = report;
-  console.info(`RIMLIGHT shot ${shotName}: ${report.frozen ? 'frozen' : 'NOT frozen'} at depth ${report.depth.toFixed(2)} m after ${report.steps} steps`);
-  game.cam.x = game.state.ship.x;
-  game.cam.y = game.state.ship.y;
-  render();
-  window.__shotReady = true;
+  if (report.error) {
+    // m4: an unstaged shot is an honest miss, not a silent shot 1.
+    console.warn(`RIMLIGHT shot ${shotName}: ${report.error}`);
+    render();
+    window.__shotReady = false;
+  } else {
+    console.info(`RIMLIGHT shot ${shotName}: ${report.frozen ? 'frozen' : 'NOT frozen'} at depth ${report.depth.toFixed(2)} m after ${report.steps} steps`);
+    game.cam.x = game.state.ship.x;
+    game.cam.y = game.state.ship.y;
+    render();
+    window.__shotReady = true;
+  }
 } else {
   let last = performance.now();
   let acc = 0;

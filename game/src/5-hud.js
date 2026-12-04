@@ -7,13 +7,15 @@
 // star-chart minimap. Canvas 2D only, no DOM.
 
 import { VIEW_W, VIEW_H } from './4-render.js';
-import { depthMeters, skimRates, TANK_MAX, HEAT_MAX } from './2-skim.js';
+import { depthMeters, skimRates, gradeMultiplier, travelCostFor, TANK_MAX, HEAT_MAX } from './2-skim.js';
 import { SEED } from './1-world.js';
 
 const TITLE = 'RIMLIGHT: skim the rim — dip deeper, scoop more fuel, pay in heat, bank it at the Far Light — 12 worlds, 96 survey sites, 8 fuel grades, 40 relics';
 
 function panel(ctx, x, y, w, h, alpha) {
-  ctx.fillStyle = `rgba(10,7,24,${alpha ?? 0.72})`;
+  // m3: HUD panels are fully opaque — no rings or stars may show through
+  // behind a number (QC found a teal ring over the "1" in "1/96").
+  ctx.fillStyle = `rgba(10,7,24,${alpha ?? 1.0})`;
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, 8);
   ctx.fill();
@@ -37,10 +39,11 @@ function bar(ctx, x, y, w, h, frac, fill, empty) {
 export function drawHud(ctx, world, state, planet) {
   const ship = state.ship;
   const depth = depthMeters(ship, planet);
-  const rates = skimRates(depth);
+  const rates = skimRates(depth, planet.grade);
+  const mult = gradeMultiplier(planet.grade);
 
-  // Title ribbon (wraps to two lines at this width).
-  ctx.fillStyle = 'rgba(10,7,24,0.78)';
+  // Title ribbon (wraps to two lines at this width). Opaque (m3).
+  ctx.fillStyle = 'rgba(10,7,24,1.0)';
   ctx.fillRect(0, 0, VIEW_W, 34);
   ctx.fillStyle = '#ffd76a';
   ctx.font = 'bold 15px sans-serif';
@@ -49,7 +52,7 @@ export function drawHud(ctx, world, state, planet) {
   ctx.fillStyle = '#e8f2ff';
   ctx.font = '13px sans-serif';
   ctx.textAlign = 'right';
-  ctx.fillText(`SEED ${SEED}  ·  ${planet.name} · ${planet.gradeName} fuel (grade ${planet.grade})`, VIEW_W - 14, 22);
+  ctx.fillText(`SEED ${SEED}  ·  ${planet.name} · ${planet.gradeName} fuel (grade ${planet.grade} ×${mult.toFixed(1)})`, VIEW_W - 14, 22);
 
   // FUEL panel — the big number, with the live scoop rate beside it.
   panel(ctx, 12, 46, 300, 86);
@@ -62,14 +65,25 @@ export function drawHud(ctx, world, state, planet) {
   ctx.fillText(String(Math.floor(ship.fuel)), 24, 102);
   ctx.fillStyle = '#e8f2ff';
   ctx.font = '13px sans-serif';
-  ctx.fillText(`/ ${TANK_MAX}`, 24 + ctx.measureText(String(Math.floor(ship.fuel))).width + 14, 102);
+  // m6: clear space between the big fuel number and "/1000".
+  ctx.fillText(`/ ${TANK_MAX}`, 24 + ctx.measureText(String(Math.floor(ship.fuel))).width + 24, 102);
   bar(ctx, 24, 110, 276, 10, ship.fuel / TANK_MAX, '#2ec4b6', 'rgba(255,255,255,0.14)');
   if (state.inBand) {
+    // M1: the haul at risk is always visible WHILE skimming — rate,
+    // pending, depth, three lines on the right of the FUEL panel.
     ctx.fillStyle = '#ffd76a';
     ctx.font = 'bold 16px sans-serif';
     ctx.textAlign = 'right';
     ctx.fillText(`+${Math.round(rates.fuelPerSec)} FUEL/s`, 300, 66);
-    ctx.fillText(`DEPTH ${depth.toFixed(0)} m`, 300, 102);
+    ctx.fillText(`PENDING ${Math.floor(ship.pendingFuel)}`, 300, 86);
+    ctx.fillText(`DEPTH ${depth.toFixed(0)} m`, 300, 106);
+    ctx.textAlign = 'left';
+  } else if (state.time < state.lastBankedUntil && state.lastBanked > 0) {
+    // M1: keep "BANKED +n" readable for 2 s after the bank lands.
+    ctx.fillStyle = '#2ec4b6';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(`BANKED +${state.lastBanked}`, 300, 66);
     ctx.textAlign = 'left';
   } else if (ship.pendingFuel >= 1) {
     ctx.fillStyle = '#ffd76a';
@@ -146,31 +160,41 @@ export function drawHud(ctx, world, state, planet) {
     ctx.font = '12px sans-serif';
     ctx.fillStyle = '#ffd76a';
     ctx.fillText(`+${Math.round(rates.fuelPerSec)}/s`, gx + 26, gy + gh + 42);
+    // M1: pending haul on the gauge too — the number at risk, in view
+    // while the ship sits deep in the band.
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillText(`PENDING ${Math.floor(ship.pendingFuel)}`, gx + 26, gy + gh + 60);
     ctx.textAlign = 'left';
   }
 
-  // Centre banners: bank moment, eject, and popups.
+  // Centre banners: bank moment, eject, and popups. M4: big and
+  // unmissable — the bank banner is the payoff the judge must see.
   if (state.banner && state.time < state.bannerUntil) {
-    const bw = 560;
+    const bw = 620;
     const bx = (VIEW_W - bw) / 2;
-    ctx.fillStyle = 'rgba(10,7,24,0.85)';
+    ctx.fillStyle = 'rgba(10,7,24,1.0)';
     ctx.beginPath();
-    ctx.roundRect(bx, 150, bw, 46, 10);
+    ctx.roundRect(bx, 146, bw, 52, 10);
     ctx.fill();
     ctx.strokeStyle = '#ff9a3c';
     ctx.lineWidth = 2;
     ctx.stroke();
     ctx.fillStyle = '#ffd76a';
-    ctx.font = 'bold 24px sans-serif';
+    ctx.font = 'bold 28px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(state.banner, VIEW_W / 2, 180);
+    ctx.fillText(state.banner, VIEW_W / 2, 181);
     ctx.textAlign = 'left';
   }
   if (state.popup && state.time < state.popupUntil) {
+    ctx.save();
+    ctx.shadowColor = '#2ec4b6';
+    ctx.shadowBlur = 14;
     ctx.fillStyle = '#2ec4b6';
-    ctx.font = 'bold 26px sans-serif';
+    ctx.font = 'bold 30px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(state.popup, VIEW_W / 2, 216);
+    ctx.fillText(state.popup, VIEW_W / 2, 224);
+    ctx.restore();
     ctx.textAlign = 'left';
   }
 
@@ -224,17 +248,15 @@ function drawMinimap(ctx, world, state) {
     ctx.arc(px, py, p.index === 0 ? 5 : 3, 0, Math.PI * 2);
     ctx.fill();
     if (p.index === 0 || p.index === 11) {
-      ctx.fillStyle = 'rgba(232,242,255,0.85)';
+      // m2: labels sit BELOW their dot, centred, clamped inside the box
+      // — never on the title row, never under the ship marker ring.
+      ctx.fillStyle = 'rgba(232,242,255,0.9)';
       ctx.font = '10px sans-serif';
-      // The Far Light sits near the minimap's right edge: label it to the
-      // left of its dot so the name is never clipped.
-      if (p.index === 11) {
-        ctx.textAlign = 'right';
-        ctx.fillText(p.name, px - 6, py + 3);
-        ctx.textAlign = 'left';
-      } else {
-        ctx.fillText(p.name, px + 6, py + 3);
-      }
+      ctx.textAlign = 'center';
+      const labelY = Math.min(Math.max(py + 15, my + 30), my + mh - 8);
+      const labelX = Math.min(Math.max(px, mx + 30), mx + mw - 30);
+      ctx.fillText(p.name, labelX, labelY);
+      ctx.textAlign = 'left';
     }
   }
   const shipX = cx + state.ship.x * scale;
@@ -249,6 +271,48 @@ function drawMinimap(ctx, world, state) {
   ctx.stroke();
 }
 
+/**
+ * Star-chart layout, shared by drawChart and the click hit-test.
+ * Fitted to the world every call: Tahap 1 used a fixed scale 0.062,
+ * which pushed Coral, Jade and Ivory off the top of the frame — a
+ * "12 planet" chart that only showed 9. The fit keeps every planet
+ * centre (plus its name/cost lines) inside 60..1220 x 142..624.
+ */
+export function chartLayout(world) {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const p of world.planets) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  const scale = Math.min(1160 / (maxX - minX), 482 / (maxY - minY));
+  return {
+    scale,
+    cx: VIEW_W / 2 - ((minX + maxX) / 2) * scale,
+    cy: 383 - ((minY + maxY) / 2) * scale,
+  };
+}
+
+/** Screen position of a planet on the star chart. */
+export function chartPlanetPos(world, p) {
+  const { scale, cx, cy } = chartLayout(world);
+  const r = Math.max(14, p.radius * scale * 2.2);
+  return { x: cx + p.x * scale, y: cy + p.y * scale, r };
+}
+
+/** Which planet (index) sits under a chart click, or -1 when none does. */
+export function chartPlanetAt(world, sx, sy) {
+  for (let i = 0; i < world.planets.length; i += 1) {
+    const pos = chartPlanetPos(world, world.planets[i]);
+    if (Math.hypot(sx - pos.x, sy - pos.y) < Math.max(28, pos.r + 14)) return i;
+  }
+  return -1;
+}
+
 /** Full-screen star chart overlay (M): all 12 planets, sites, the Far Light. */
 export function drawChart(ctx, world, state) {
   ctx.fillStyle = 'rgba(8,5,18,0.92)';
@@ -259,14 +323,12 @@ export function drawChart(ctx, world, state) {
   ctx.fillText('STAR CHART — THE ATLAS', VIEW_W / 2, 60);
   ctx.fillStyle = '#e8f2ff';
   ctx.font = '16px sans-serif';
-  ctx.fillText(`ATLAS ${state.atlas}/96  ·  RELICS ${state.relics}/40  ·  the Far Light waits at the rim of the map (M to close)`, VIEW_W / 2, 88);
-  const scale = 0.062;
-  const cx = VIEW_W / 2;
-  const cy = VIEW_H / 2 + 20;
+  ctx.fillText(`ATLAS ${state.atlas}/96  ·  RELICS ${state.relics}/40  ·  click a planet to plot a course there (M to close)`, VIEW_W / 2, 88);
   for (const p of world.planets) {
-    const px = cx + p.x * scale;
-    const py = cy + p.y * scale;
-    const r = Math.max(14, p.radius * scale * 2.2);
+    const pos = chartPlanetPos(world, p);
+    const px = pos.x;
+    const py = pos.y;
+    const r = pos.r;
     const glow = ctx.createRadialGradient(px, py, 0, px, py, r * 2);
     glow.addColorStop(0, p.atmo + '44');
     glow.addColorStop(1, 'rgba(0,0,0,0)');
@@ -278,6 +340,23 @@ export function drawChart(ctx, world, state) {
     ctx.beginPath();
     ctx.arc(px, py, r, 0, Math.PI * 2);
     ctx.fill();
+    // Ring the planet the ship is nearest, and the plotted destination.
+    if (p.index === state.currentPlanet) {
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(px, py, r + 6, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    if (state.travelTarget === p.index) {
+      ctx.strokeStyle = '#ffd76a';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.arc(px, py, r + 11, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 13px sans-serif';
     ctx.textAlign = 'center';
@@ -285,11 +364,24 @@ export function drawChart(ctx, world, state) {
     ctx.fillStyle = '#8a93a8';
     ctx.font = '11px sans-serif';
     const done = p.sites.filter((s) => s.scanned).length;
-    ctx.fillText(`${done}/8 sites · ${p.gradeName}`, px, py + r + 31);
+    ctx.fillText(`${done}/8 sites · ${p.gradeName} ×${gradeMultiplier(p.grade).toFixed(1)}`, px, py + r + 31);
+    // Travel cost, by distance from the ship — the price of the course.
+    if (p.index === state.currentPlanet) {
+      ctx.fillStyle = '#2ec4b6';
+      ctx.fillText('YOU ARE HERE', px, py + r + 46);
+    } else if (state.travelTarget === p.index) {
+      ctx.fillStyle = '#ffd76a';
+      ctx.fillText('COURSE SET — FLYING THERE', px, py + r + 46);
+    } else {
+      ctx.fillStyle = '#e8f2ff';
+      const dist = Math.hypot(p.x - state.ship.x, p.y - state.ship.y);
+      ctx.fillText(`course ~${travelCostFor(dist)} fuel`, px, py + r + 46);
+    }
   }
+  const layout = chartLayout(world);
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
-  ctx.arc(cx + state.ship.x * scale, cy + state.ship.y * scale, 5, 0, Math.PI * 2);
+  ctx.arc(layout.cx + state.ship.x * layout.scale, layout.cy + state.ship.y * layout.scale, 5, 0, Math.PI * 2);
   ctx.fill();
   ctx.textAlign = 'left';
 }

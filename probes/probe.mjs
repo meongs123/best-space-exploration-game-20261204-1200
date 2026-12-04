@@ -10,8 +10,11 @@ import { generateWorld, createInitialState, SEED } from '../game/src/1-world.js'
 import {
   depthMeters, skimRates, skimStep, flyStep, recomputeScore,
   SKIM_FUEL_PER_M, SKIM_HEAT_PER_M, TANK_MAX, PENDING_MAX,
+  nearestPlanet, travelCostFor, gradeMultiplier,
 } from '../game/src/2-skim.js';
 import { nearestScannableSite, scanSite, atlasCount } from '../game/src/3-scan.js';
+import { stageShot } from '../game/src/7-shots.js';
+import { chartPlanetPos, chartPlanetAt } from '../game/src/5-hud.js';
 
 const DT = 1 / 60;
 let failures = 0;
@@ -26,17 +29,21 @@ function probe(name, fn) {
   }
 }
 
-/** Put the ship at an exact depth (metres) on Ember's near side. */
-function shipAtDepth(world, state, depth) {
-  const ember = world.planets[0];
-  const outer = ember.radius + 280;
+/** Put the ship at an exact depth (metres) on a planet's near side. */
+function shipAtDepthOn(planet, state, depth) {
+  const outer = planet.radius + 280;
   const r = outer - (depth / 100) * 280;
-  const bearing = Math.atan2(state.ship.y - ember.y, state.ship.x - ember.x);
-  state.ship.x = ember.x + Math.cos(bearing) * r;
-  state.ship.y = ember.y + Math.sin(bearing) * r;
+  const bearing = Math.atan2(state.ship.y - planet.y, state.ship.x - planet.x);
+  state.ship.x = planet.x + Math.cos(bearing) * r;
+  state.ship.y = planet.y + Math.sin(bearing) * r;
   state.ship.vx = 0;
   state.ship.vy = 0;
-  return ember;
+  return planet;
+}
+
+/** Put the ship at an exact depth (metres) on Ember's near side. */
+function shipAtDepth(world, state, depth) {
+  return shipAtDepthOn(world.planets[0], state, depth);
 }
 
 probe('skim: depth 26 m gives +312 FUEL/s and +26 HEAT/s', () => {
@@ -184,6 +191,211 @@ probe('score: data + banked/10 + relics*50', () => {
   state.relics = 2;
   assert.equal(recomputeScore(state), 240 + 50 + 100);
   console.log('  measured: 240 data + 500 banked + 2 relics = 390 score');
+});
+
+// ---- Tahap 2: travel, grade multiplier, pending display state, shots ----
+
+/** Velocity PD seek, as the waypoint autopilot steers (see 6-input.js). */
+function seek(state, tx, ty, maxSpeed) {
+  const dx = tx - state.ship.x;
+  const dy = ty - state.ship.y;
+  const dist = Math.sqrt(dx * dx + dy * dy);
+  if (dist < 2) return { thrust: 0, steer: 0 };
+  const speed = Math.min(maxSpeed, dist * 0.9);
+  const dvx = (dx / dist) * speed - state.ship.vx;
+  const dvy = (dy / dist) * speed - state.ship.vy;
+  const need = Math.sqrt(dvx * dvx + dvy * dvy);
+  if (need < 1.5) return { thrust: 0, steer: 0 };
+  const want = Math.atan2(dvy, dvx);
+  let diff = want - state.ship.angle;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return { thrust: Math.abs(diff) < 1.2 ? Math.min(1, need / 260) : 0, steer: Math.max(-1, Math.min(1, diff * 2.4)) };
+}
+
+/**
+ * Fly the ship to a point the honest way (thrust + skim steps, nearest
+ * planet each step, as main.js does). Returns steps flown.
+ */
+function flyToPoint(world, state, tx, ty, maxSteps, maxSpeed) {
+  let steps = 0;
+  for (; steps < maxSteps; steps += 1) {
+    const near = nearestPlanet(world, state.ship);
+    state.currentPlanet = near.index;
+    const mv = seek(state, tx, ty, maxSpeed);
+    flyStep(state, near.planet, mv.thrust, mv.steer, DT);
+    skimStep(state, near.planet, DT);
+    state.time += DT;
+    if (Math.hypot(tx - state.ship.x, ty - state.ship.y) < 40) break;
+    if (state.ship.hull <= 0) break;
+  }
+  return steps;
+}
+
+/**
+ * Plot a course to planet `index` and fly it, exactly as main.js
+ * setCourse + the waypoint autopilot do: pay travelCostFor(dist), aim
+ * at the approach point outside the band, stop inside the arrival
+ * radius (outer + 600). Returns { cost, dist, steps }.
+ */
+function travelTo(world, state, index) {
+  const target = world.planets[index];
+  const dist = Math.hypot(target.x - state.ship.x, target.y - state.ship.y);
+  const cost = travelCostFor(dist);
+  state.ship.fuel -= cost;
+  const bearing = Math.atan2(state.ship.y - target.y, state.ship.x - target.x);
+  const approach = target.radius + 280 + 400;
+  const tx = target.x + Math.cos(bearing) * approach;
+  const ty = target.y + Math.sin(bearing) * approach;
+  let steps = 0;
+  let arrived = false;
+  for (; steps < 3600; steps += 1) {
+    const near = nearestPlanet(world, state.ship);
+    state.currentPlanet = near.index;
+    const mv = seek(state, tx, ty, 400);
+    flyStep(state, near.planet, mv.thrust, mv.steer, DT);
+    skimStep(state, near.planet, DT);
+    state.time += DT;
+    const d = Math.hypot(state.ship.x - target.x, state.ship.y - target.y);
+    if (d < target.radius + 280 + 600) { arrived = true; break; }
+    if (state.ship.hull <= 0) break;
+  }
+  assert.ok(arrived, `never arrived at ${target.name} after ${steps} steps`);
+  return { cost, dist, steps };
+}
+
+probe('travel: Ember → Verdant costs fuel by distance, arrival flips planet', () => {
+  const world = generateWorld(SEED);
+  const state = createInitialState(world);
+  const fuelBefore = state.ship.fuel;
+  const { cost, dist, steps } = travelTo(world, state, 1);
+  assert.ok(cost >= 10 && cost < 60, `course cost ${cost} for ${Math.round(dist)} u`);
+  assert.equal(state.currentPlanet, 1, `currentPlanet ${state.currentPlanet}`);
+  assert.ok(state.ship.fuel < fuelBefore - cost, 'flight burned no thrust fuel beyond the course cost');
+  assert.ok(state.ship.fuel > 0, 'ran dry en route');
+  assert.equal(state.ship.hull, 100, `hull took damage en route: ${state.ship.hull}`);
+  console.log(`  measured: dist ${Math.round(dist)} u, course cost ${cost} fuel, arrived in ${(steps / 60).toFixed(1)} s, fuel ${Math.floor(state.ship.fuel)} left, hull 100`);
+});
+
+probe('travel: a Verdant site scans after arrival (atlas + log)', () => {
+  const world = generateWorld(SEED);
+  const state = createInitialState(world);
+  travelTo(world, state, 1);
+  const verdant = world.planets[1];
+  let site = null;
+  let siteDist = Infinity;
+  for (const s of verdant.sites) {
+    const d = Math.hypot(s.x - state.ship.x, s.y - state.ship.y);
+    if (d < siteDist) { siteDist = d; site = s; }
+  }
+  flyToPoint(world, state, site.x, site.y, 3600, 200);
+  const found = nearestScannableSite(state, verdant);
+  assert.equal(found, site, 'nearest Verdant site not in scan range after flight');
+  const fuelBefore = state.ship.fuel;
+  assert.ok(scanSite(state, verdant, site), 'Verdant scan refused');
+  assert.equal(state.ship.fuel, fuelBefore - 25, 'scan cost wrong on Verdant');
+  assert.equal(state.atlas, 1, 'atlas not counted on Verdant');
+  assert.ok(state.log.some((e) => e.text.includes('Verdant')), 'no Verdant entry in the discovery log');
+  console.log(`  measured: scanned ${site.name}, +${site.data} data, atlas 1/96, log "${state.log[state.log.length - 1].text}"`);
+});
+
+probe('travel: nearest planet follows the ship', () => {
+  const world = generateWorld(SEED);
+  const state = createInitialState(world);
+  assert.equal(nearestPlanet(world, state.ship).index, 0, 'ship starts nearest Ember');
+  state.ship.x = world.planets[1].x + 500;
+  state.ship.y = world.planets[1].y;
+  assert.equal(nearestPlanet(world, state.ship).index, 1, 'ship beside Verdant still reads Ember');
+  state.ship.x = world.planets[2].x;
+  state.ship.y = world.planets[2].y;
+  assert.equal(nearestPlanet(world, state.ship).index, 2, 'ship at Azure still reads Verdant');
+  console.log('  measured: nearest planet 0 → 1 → 2 as the ship moves');
+});
+
+probe('grade: multiplier scales fuel, never heat (m1)', () => {
+  const table = [[1, 1.0], [2, 1.1], [3, 1.2], [4, 1.3], [5, 1.4], [6, 1.5], [7, 1.6], [8, 1.8]];
+  for (const [g, m] of table) {
+    assert.equal(gradeMultiplier(g), m, `grade ${g} multiplier`);
+    const r = skimRates(26, g);
+    assert.ok(Math.abs(r.fuelPerSec - 312 * m) < 0.001, `grade ${g} fuel/s ${r.fuelPerSec}`);
+    assert.equal(r.heatPerSec, 26, `grade ${g} changed the heat rate`);
+  }
+  assert.equal(gradeMultiplier(99), 1.0, 'unknown grade must fall back to 1.0');
+  console.log('  measured: depth 26 m → grade 1: 312/s, grade 2: 343/s, grade 8: 562/s; heat 26/s at every grade');
+});
+
+probe('bank: skim + bank on Verdant runs at the grade-2 multiplier', () => {
+  const world = generateWorld(SEED);
+  const state = createInitialState(world);
+  travelTo(world, state, 1);
+  const verdant = world.planets[1];
+  shipAtDepthOn(verdant, state, 26);
+  for (let i = 0; i < 60; i += 1) skimStep(state, verdant, DT);
+  assert.ok(Math.abs(state.ship.pendingFuel - 343.2) < 1.5, `Verdant pending ${state.ship.pendingFuel} (want ~343.2)`);
+  const fuelBefore = state.ship.fuel;
+  state.ship.x = verdant.x + (verdant.radius + 500);
+  state.ship.y = verdant.y;
+  let banked = null;
+  for (let i = 0; i < 60 && !banked; i += 1) {
+    const evs = skimStep(state, verdant, DT);
+    banked = evs.find((e) => e.type === 'banked');
+  }
+  assert.ok(banked, 'no banked event leaving Verdant');
+  assert.ok(Math.abs(banked.amount - 343) <= 1, `banked ${banked.amount} (want ~343)`);
+  assert.ok(Math.abs(state.ship.fuel - (fuelBefore + banked.amount)) < 1, 'fuel did not rise by the banked amount');
+  console.log(`  measured: Verdant depth 26 m → pending 343.2 → banked +${banked.amount} fuel, tank ${Math.floor(state.ship.fuel)}/${TANK_MAX}`);
+});
+
+probe('hud state: pending readable in band; lastBanked kept 2 s after bank (M1)', () => {
+  const world = generateWorld(SEED);
+  const state = createInitialState(world);
+  const ember = shipAtDepth(world, state, 26);
+  for (let i = 0; i < 30; i += 1) skimStep(state, ember, DT);
+  assert.ok(state.inBand, 'ship left the band during the hold');
+  assert.ok(state.ship.pendingFuel > 150, `pending ${state.ship.pendingFuel} — nothing to display while skimming`);
+  const pendingInBand = Math.floor(state.ship.pendingFuel);
+  state.ship.x = ember.x + (ember.radius + 500);
+  state.ship.y = ember.y;
+  let banked = null;
+  for (let i = 0; i < 60 && !banked; i += 1) {
+    const evs = skimStep(state, ember, DT);
+    banked = evs.find((e) => e.type === 'banked');
+  }
+  assert.ok(banked, 'no banked event');
+  assert.equal(state.lastBanked, banked.amount, 'lastBanked not recorded');
+  assert.ok(state.lastBankedUntil - state.time > 1.9, `banked flash lasts ${state.lastBankedUntil - state.time}s (want 2.0)`);
+  assert.equal(state.banner, 'BANK IT AT THE RIM', 'bank banner missing');
+  assert.equal(state.popup, `BANKED +${banked.amount} FUEL`, 'bank popup missing');
+  console.log(`  measured: pending ${pendingInBand} in band at 0.5 s; banked +${banked.amount}, flash until +2.0 s`);
+});
+
+probe('determinism: world hash is still 51664ad0 (seed/world-gen untouched)', () => {
+  assert.equal(generateWorld(SEED).hash, '51664ad0', `hash moved: ${generateWorld(SEED).hash}`);
+  console.log('  measured: hash 51664ad0, seed 20261204 — world-gen byte-identical to Tahap 1');
+});
+
+probe('shots: unknown ?shot=N returns frozen:false with an error, never shot 1 (m4)', () => {
+  const stub = { reset() {}, step() {} };
+  const rep9 = stageShot('9', stub);
+  assert.equal(rep9.frozen, false, 'shot 9 must not freeze');
+  assert.ok(rep9.error && rep9.error.includes('9'), `no clear error for shot 9: ${JSON.stringify(rep9)}`);
+  const rep4 = stageShot('4', stub);
+  assert.equal(rep4.frozen, false, 'shot 4 must not silently stage shot 1');
+  assert.ok(rep4.error && rep4.error.includes('4'), 'no clear error for shot 4');
+  console.log(`  measured: shot 9 → frozen:false, error "${rep9.error}"; shot 4 → frozen:false, error "${rep4.error}"`);
+});
+
+probe('chart: all 12 planets fit on screen and hit-test round-trips', () => {
+  const world = generateWorld(SEED);
+  for (const p of world.planets) {
+    const pos = chartPlanetPos(world, p);
+    assert.ok(pos.x > 40 && pos.x < 1240, `${p.name} chart x ${pos.x.toFixed(0)} off-screen`);
+    assert.ok(pos.y - pos.r > 100, `${p.name} chart top ${pos.y.toFixed(0)} off-screen`);
+    assert.ok(pos.y + pos.r + 46 < 720, `${p.name} chart bottom ${pos.y.toFixed(0)} off-screen`);
+    assert.equal(chartPlanetAt(world, pos.x, pos.y), p.index, `click on ${p.name} hit planet ${chartPlanetAt(world, pos.x, pos.y)}`);
+  }
+  assert.equal(chartPlanetAt(world, 10, 10), -1, 'empty corner must hit no planet');
+  console.log('  measured: 12/12 chart positions on-screen (x 60..1220, y 142..624); every planet click hits itself');
 });
 
 console.log(failures === 0 ? 'ALL PROBES PASS' : `${failures} PROBE(S) FAILED`);

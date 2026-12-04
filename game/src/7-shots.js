@@ -6,7 +6,9 @@
 // it), and the frame is whatever the simulation produces at the moment the
 // stop condition is met. The same seed always gives the same frame.
 // Tahap 1 stages shot 1 only (the cover: mid-skim at DEPTH 26 m, +312
-// FUEL/s); shots 2-4 land in Tahap 2.
+// FUEL/s); Tahap 2 adds shot 2 (star chart) and shot 3 (heat danger).
+// Shot 4 (win) lands in Tahap 3 — stageShot refuses unknown names
+// outright (m4) instead of silently re-staging shot 1.
 
 import { depthMeters } from './2-skim.js';
 import { nearestScannableSite, scanSite } from './3-scan.js';
@@ -152,10 +154,124 @@ export function stageShot1(game) {
 }
 
 /**
+ * Stage shot 2 (star chart): fly to the nearest site on Ember, scan it
+ * for the log, then open the star chart over the live frame. The chart
+ * shows all 12 planets with their site progress, the ship marker, and
+ * the travel cost to each world — proof the atlas is a real map, not a
+ * title-screen drawing.
+ */
+export function stageShot2(game) {
+  game.reset();
+  const { world, state } = game;
+  const ember = world.planets[0];
+
+  let site = null;
+  let siteDist = Infinity;
+  for (const s of ember.sites) {
+    const d = Math.hypot(s.x - state.ship.x, s.y - state.ship.y);
+    if (d < siteDist) { siteDist = d; site = s; }
+  }
+
+  const bearing = Math.atan2(state.ship.y - ember.y, state.ship.x - ember.x);
+  const outer = ember.radius + 280;
+  const SAFE_R = outer + 160;
+  const siteBearing = Math.atan2(site.y - ember.y, site.x - ember.x);
+
+  function bearingDiff(goal, current) {
+    let d = goal - current;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    return d;
+  }
+
+  // Arc transit on the safe circle, as in shot 1: a straight chord
+  // between two orbital points can dip into the band and cook the ship.
+  function arcStep(goalBearing) {
+    const current = Math.atan2(state.ship.y - ember.y, state.ship.x - ember.x);
+    const diff = bearingDiff(goalBearing, current);
+    const step = current + Math.max(-0.22, Math.min(0.22, diff));
+    const tx = ember.x + Math.cos(step) * SAFE_R;
+    const ty = ember.y + Math.sin(step) * SAFE_R;
+    return { move: seekPoint(state, tx, ty, 150), arrived: Math.abs(diff) < 0.08 };
+  }
+
+  let phase = 'arc';
+  let steps = 0;
+  let frozen = false;
+  for (steps = 0; steps < MAX_STEPS && !frozen; steps += 1) {
+    const near = nearestScannableSite(state, ember);
+    if (near) scanSite(state, ember, near);
+    if (site.scanned) {
+      state.chartOpen = true;
+      frozen = true;
+      break;
+    }
+    let move;
+    if (phase === 'arc') {
+      const arc = arcStep(siteBearing);
+      move = arc.move;
+      if (arc.arrived) phase = 'site';
+    } else {
+      move = seekPoint(state, site.x, site.y, 200);
+      if (move.arrived || site.scanned) phase = 'site';
+    }
+    game.step(move.thrust, move.steer);
+    if (state.phase !== 'play') break;
+  }
+  return { steps, depth: depthMeters(state.ship, ember), frozen, chart: state.chartOpen };
+}
+
+/**
+ * Stage shot 3 (heat danger): dive to 48 m and hold until heat reads
+ * ~90 — the frame the hook's price is visible: a big pending haul
+ * (hundreds of fuel), HEAT 90 in red, "HOT — BANK SOON". The freeze
+ * check runs before every step, so heat can never reach 100 mid-stage.
+ */
+export function stageShot3(game) {
+  game.reset();
+  const { world, state } = game;
+  const ember = world.planets[0];
+
+  const bearing = Math.atan2(state.ship.y - ember.y, state.ship.x - ember.x);
+  const outer = ember.radius + 280;
+  const holdRadius = outer - (48 / 100) * 280;
+  const hx = ember.x + Math.cos(bearing) * holdRadius;
+  const hy = ember.y + Math.sin(bearing) * holdRadius;
+
+  let phase = 'descend';
+  let steps = 0;
+  let frozen = false;
+  for (steps = 0; steps < MAX_STEPS && !frozen; steps += 1) {
+    // Freeze on the state exactly as it will render: deep in the band,
+    // heat 90-92, pending fuel aboard, no eject yet.
+    if (state.inBand && state.ship.heat >= 90 && state.ship.heat < 100 && state.ship.pendingFuel > 100) {
+      frozen = true;
+      break;
+    }
+    let move;
+    if (phase === 'descend') {
+      // Radial descent down the start bearing: a straight line inward
+      // from open space, depth rising gently to 48 m.
+      move = seekPoint(state, hx, hy, 60);
+      if (move.arrived) phase = 'hold';
+    } else {
+      move = seekPoint(state, hx, hy, 40);
+    }
+    game.step(move.thrust, move.steer);
+    if (state.phase !== 'play') break;
+  }
+  return { steps, depth: depthMeters(state.ship, ember), frozen, heat: state.ship.heat };
+}
+
+/**
  * Stage a named shot on `game` (which must expose reset() and step()).
- * Unknown names fall back to shot 1. Returns a short report for PROGRESS.md.
+ * m4: an unimplemented shot returns frozen:false with a clear error —
+ * it never silently re-stages shot 1 and pretends the shot exists.
+ * Returns a short report for PROGRESS.md.
  */
 export function stageShot(name, game) {
   if (name === '1' || name === 'cover') return stageShot1(game);
-  return stageShot1(game);
+  if (name === '2' || name === 'chart') return stageShot2(game);
+  if (name === '3' || name === 'heat') return stageShot3(game);
+  return { steps: 0, depth: 0, frozen: false, error: `shot ${name} is not staged yet` };
 }

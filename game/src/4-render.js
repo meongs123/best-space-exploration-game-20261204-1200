@@ -8,7 +8,7 @@
 // sprites are baked once to OffscreenCanvas at boot; each frame is drawImage
 // plus gradients, so the frame stays inside the 16.6 ms budget.
 
-import { atmoOuterRadius, depthMeters } from './2-skim.js';
+import { atmoOuterRadius, depthMeters, nearestPlanet } from './2-skim.js';
 import { SEED, ATMO_THICKNESS, mulberry32 } from './1-world.js';
 
 export const VIEW_W = 1280;
@@ -528,29 +528,43 @@ function drawShip(ctx, state, shipSprite, cam, time) {
 /**
  * Draw one frame of the world (no HUD — see 5-hud.js). `cam` is the world
  * point at the centre of the screen. `sprites` holds the baked ship and
- * planet sprites.
+ * a small cache of baked planet sprites. The planet drawn big — with its
+ * atmosphere band, orbit ring and sites — is always the one nearest the
+ * ship, so travel to a new world re-stages the frame around it; the other
+ * eleven stay as small glowing discs. Planet sprites bake lazily on first
+ * sight (at most 3 cached: Tahap 2 only ever visits 3 worlds).
  */
 export function drawWorld(ctx, world, state, sprites, cam, time) {
   drawBackdrop(ctx, world, cam, time);
-  const ember = world.planets[0];
-  for (const p of world.planets.slice(1)) drawDistantPlanet(ctx, p, cam);
+  const current = nearestPlanet(world, state.ship);
+  const planet = current.planet;
+  for (const p of world.planets) {
+    if (p.index !== planet.index) drawDistantPlanet(ctx, p, cam);
+  }
   drawDebris(ctx, world, cam, time);
   for (const a of world.asteroids) drawAsteroid(ctx, a, cam, time);
-  drawAtmosphere(ctx, ember, state, cam);
+  if (!sprites.planets[planet.index]) {
+    sprites.planets[planet.index] = bakePlanetSprite(planet);
+    sprites.planetOrder.push(planet.index);
+    while (sprites.planetOrder.length > 3) {
+      delete sprites.planets[sprites.planetOrder.shift()];
+    }
+  }
+  drawAtmosphere(ctx, planet, state, cam);
   // Orbit ring the sites sit on.
-  const ex = ember.x - cam.x + VIEW_W / 2;
-  const ey = ember.y - cam.y + VIEW_H / 2;
+  const ex = planet.x - cam.x + VIEW_W / 2;
+  const ey = planet.y - cam.y + VIEW_H / 2;
   ctx.save();
   ctx.strokeStyle = 'rgba(46,196,182,0.30)';
   ctx.lineWidth = 1.5;
   ctx.setLineDash([4, 10]);
   ctx.beginPath();
-  ctx.arc(ex, ey, ember.radius + ATMO_THICKNESS + 120, 0, Math.PI * 2);
+  ctx.arc(ex, ey, planet.radius + ATMO_THICKNESS + 120, 0, Math.PI * 2);
   ctx.stroke();
   ctx.restore();
-  const ps = sprites.planets[0];
+  const ps = sprites.planets[planet.index];
   ctx.drawImage(ps, ex - ps.width / 2, ey - ps.height / 2);
-  drawSites(ctx, ember, state, cam);
+  drawSites(ctx, planet, state, cam);
   drawTrail(ctx, state, cam);
   drawShip(ctx, state, sprites.ship, cam, time);
 }

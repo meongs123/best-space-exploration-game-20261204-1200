@@ -122,8 +122,9 @@ export function generateWorld(seed) {
     });
   }
 
-  // 40 relics hidden on 40 of the 96 sites, seeded — Ember always holds 3
-  // so the Tahap 1 stage can pay out relics.
+  // 40 relics hidden on 40 of the 96 sites, seeded — Ember always holds
+  // at least 3 so the Tahap 1 stage can pay out relics (this seed gives
+  // Ember 4; the shuffle below only ever adds, never removes, below 3).
   const allSites = [];
   for (const p of planets) for (const s of p.sites) allSites.push(s);
   for (let i = allSites.length - 1; i > 0; i -= 1) {
@@ -238,6 +239,13 @@ export function createInitialState(world) {
     bannerUntil: 0,
     popup: null,
     popupUntil: 0,
+    // Tahap 2 — travel + bank flash (M1): which planet the ship is
+    // nearest (drives skim/scan/render/HUD), the plotted destination,
+    // and the last banked haul kept readable for 2 s after the bank.
+    currentPlanet: 0,
+    travelTarget: null,
+    lastBanked: 0,
+    lastBankedUntil: 0,
     trail: [],
     waypoint: null,
     chartOpen: false,

@@ -16,6 +16,9 @@ export function createInput() {
     restartPressed: false,
     clearWaypointPressed: false,
     clickWorld: null,
+    // Screen (canvas-pixel) position of the last click, for overlays
+    // such as the star chart that hit-test in screen space.
+    clickScreen: null,
   };
 }
 
@@ -57,6 +60,7 @@ export function attachInput(canvas, toWorld) {
     const rect = canvas.getBoundingClientRect();
     const px = ((event.clientX - rect.left) / rect.width) * canvas.width;
     const py = ((event.clientY - rect.top) / rect.height) * canvas.height;
+    input.clickScreen = { x: px, y: py };
     input.clickWorld = toWorld(px, py);
   });
   // Right-click sets a waypoint too; never show the browser menu over the game.
@@ -109,4 +113,6 @@ export function clearPresses(input) {
   input.launchPressed = false;
   input.restartPressed = false;
   input.clearWaypointPressed = false;
+  input.clickWorld = null;
+  input.clickScreen = null;
 }
