@@ -7,15 +7,22 @@
 // stop condition is met. The same seed always gives the same frame.
 // Tahap 1 stages shot 1 only (the cover: mid-skim at DEPTH 26 m, +312
 // FUEL/s); Tahap 2 adds shot 2 (star chart) and shot 3 (heat danger).
-// Shot 4 (win) lands in Tahap 3 — stageShot refuses unknown names
-// outright (m4) instead of silently re-staging shot 1.
+// Tahap 3 adds shot 4 (win): the whole game played to ATLAS COMPLETE.
+// Shot 4 IS the mission driver — it travels all 12 worlds, scans all 96
+// sites, buys upgrades with the relics found, and ends at the Far Light,
+// through the real game.step / game.setCourse (8-driver.js). An
+// unimplemented shot returns frozen:false with a clear error —
+// it never silently re-stages shot 1 and pretends the shot exists.
 
-import { depthMeters } from './2-skim.js';
+import { depthMeters, nearestPlanet, travelCostFor, buyUpgrade, UPGRADE_TRACKS, upgradeCost } from './2-skim.js';
 import { nearestScannableSite, scanSite } from './3-scan.js';
+import { readSteering } from './6-input.js';
 
 export const STEP = 1 / 60;
 const MAX_STEPS = 60 * 90;
 const TARGET_DEPTH = 26;
+/** Sim-step cap for the full playthrough (shot 4): 30 sim-minutes. */
+const MAX_MISSION_STEPS = 60 * 1800;
 
 /**
  * Velocity PD seek: return { thrust, steer } that drives the ship toward a
@@ -264,6 +271,248 @@ export function stageShot3(game) {
 }
 
 /**
+ * Stage shot 4 (win) — the mission driver: play the whole game from a
+ * fresh world to ATLAS COMPLETE at the Far Light. Travels all 12 worlds
+ * (real setCourse, paid in fuel), scans all 96 sites (real scanSite,
+ * paid 25 fuel each), skims for fuel whenever the tank runs low (real
+ * skim/bank), and buys affordable upgrades with the relics found. The
+ * frame freezes the moment phase flips to 'win': the ATLAS COMPLETE
+ * screen with the recap. Returns the run's measured numbers for
+ * PROGRESS.md. Deterministic: same seed, same run, same frame.
+ */
+export function stageShot4(game) {
+  game.reset();
+  const { world, state } = game;
+  let steps = 0;
+  const fail = (error) => ({
+    steps, depth: depthMeters(state.ship, world.planets[11]),
+    frozen: false, error, atlas: state.atlas, phase: state.phase,
+  });
+
+  /** Steer toward a point until close, or the stop condition fires. */
+  function stepTo(tx, ty, maxSpeed, maxSteps, stop) {
+    let n = 0;
+    while (n < maxSteps && state.phase === 'play' && !(stop && stop())) {
+      const mv = seekPoint(state, tx, ty, maxSpeed);
+      game.step(mv.thrust, mv.steer);
+      steps += 1;
+      n += 1;
+      if (Math.hypot(tx - state.ship.x, ty - state.ship.y) < 24) return true;
+    }
+    return Math.hypot(tx - state.ship.x, ty - state.ship.y) < 40;
+  }
+
+  /** Wrap a bearing difference into [-PI, PI]. */
+  function bearingDiff(goal, current) {
+    let d = goal - current;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    return d;
+  }
+
+  /** Closest approach of the segment A→B to point C (does a straight
+   * flight cut the band?). Same geometry as the waypoint controller. */
+  function segmentClosestApproach(ax, ay, bx, by, cx, cy) {
+    const abx = bx - ax;
+    const aby = by - ay;
+    const lenSq = abx * abx + aby * aby;
+    let t = lenSq === 0 ? 0 : ((cx - ax) * abx + (cy - ay) * aby) / lenSq;
+    t = Math.max(0, Math.min(1, t));
+    return Math.hypot(cx - (ax + abx * t), cy - (ay + aby * t));
+  }
+
+  /** Arc around a planet on its safe circle to a goal bearing. */
+  function arcToBearing(planet, goalBearing) {
+    const safeR = planet.radius + 280 + 160;
+    let n = 0;
+    while (n < 3600 && state.phase === 'play') {
+      const current = Math.atan2(state.ship.y - planet.y, state.ship.x - planet.x);
+      const diff = bearingDiff(goalBearing, current);
+      if (Math.abs(diff) < 0.08) return true;
+      const step = current + Math.max(-0.3, Math.min(0.3, diff));
+      const tx = planet.x + Math.cos(step) * safeR;
+      const ty = planet.y + Math.sin(step) * safeR;
+      const mv = seekPoint(state, tx, ty, 250);
+      game.step(mv.thrust, mv.steer);
+      steps += 1;
+      n += 1;
+    }
+    return false;
+  }
+
+  /** Fly to a site without cutting a chord through the band: a straight
+   * flight when the chord stays outside the band (the common case for
+   * neighbouring sites), the safe-circle arc otherwise. */
+  function flyToSite(planet, site) {
+    const blockR = planet.radius + 280 + 60;
+    const cutsBand = segmentClosestApproach(
+      state.ship.x, state.ship.y, site.x, site.y, planet.x, planet.y,
+    ) < blockR;
+    if (cutsBand) {
+      const siteBearing = Math.atan2(site.y - planet.y, site.x - planet.x);
+      if (!arcToBearing(planet, siteBearing)) return false;
+    }
+    return stepTo(site.x, site.y, 200, 3600);
+  }
+
+  /** Dive to 26 m on the current bearing, hold until the haul is big
+   * enough (or heat says leave), climb out and bank. Returns the fuel
+   * banked by this dive (0 when nothing banked — the caller must not
+   * loop on it forever). The climb-out ALWAYS runs: a descent aborted
+   * on heat still leaves the ship in the band with a haul aboard, and
+   * leaving it there ejects it (the first mission run lost 2000 pending
+   * + 15 hull exactly this way). */
+  function diveAndBank(planet, minPending) {
+    const bearing = Math.atan2(state.ship.y - planet.y, state.ship.x - planet.x);
+    const outer = planet.radius + 280;
+    const holdR = outer - (TARGET_DEPTH / 100) * 280;
+    const hx = planet.x + Math.cos(bearing) * holdR;
+    const hy = planet.y + Math.sin(bearing) * holdR;
+    const ex = planet.x + Math.cos(bearing) * (outer + 160);
+    const ey = planet.y + Math.sin(bearing) * (outer + 160);
+    const bankedBefore = state.bankedTotal;
+    if (!arcToBearing(planet, bearing)) {
+      if (state.inBand) stepTo(ex, ey, 180, 3600);
+      return state.bankedTotal - bankedBefore;
+    }
+    // Descend radially to the hold point (aborts when heat passes 85 —
+    // the exit below still runs, so the haul is banked, not lost).
+    stepTo(hx, hy, 55, 3600, () => state.ship.heat > 85);
+    // Hold until the haul is big enough or heat says leave.
+    let n = 0;
+    while (n < 3600 && state.phase === 'play' && state.ship.pendingFuel < minPending && state.ship.heat < 75) {
+      const mv = seekPoint(state, hx, hy, 40);
+      game.step(mv.thrust, mv.steer);
+      steps += 1;
+      n += 1;
+    }
+    // Climb out past the rim: the bank fires on the crossing.
+    if (state.inBand || depthMeters(state.ship, planet) > 0) stepTo(ex, ey, 180, 3600);
+    return state.bankedTotal - bankedBefore;
+  }
+
+  /** Make sure the tank holds `needed` fuel, skimming on the nearest
+   * planet when it does not. Never loops forever: two fruitless dives
+   * in a row end the attempt (the caller then reports the shortfall). */
+  function ensureFuel(needed) {
+    let dudDives = 0;
+    while (state.ship.fuel < needed && state.phase === 'play' && dudDives < 2) {
+      const planet = nearestPlanet(world, state.ship).planet;
+      const got = diveAndBank(planet, 500);
+      if (got <= 0) dudDives += 1;
+      else dudDives = 0;
+      if (steps > MAX_MISSION_STEPS) break;
+    }
+    return state.ship.fuel >= needed;
+  }
+
+  /** Buy the cheapest affordable upgrade tier, cheapest-first, until
+   * nothing affordable is left. Returns how many tiers were bought. */
+  function buyAffordable() {
+    let bought = 0;
+    for (;;) {
+      let best = null;
+      let bestCost = Infinity;
+      for (const track of UPGRADE_TRACKS) {
+        const tier = state.upgrades?.[track] ?? 0;
+        const cost = upgradeCost(track, tier);
+        if (cost !== null && state.relics >= cost && cost < bestCost) {
+          best = track;
+          bestCost = cost;
+        }
+      }
+      if (!best) break;
+      const res = buyUpgrade(state, best);
+      if (!res.ok) break;
+      bought += 1;
+    }
+    return bought;
+  }
+
+  for (let idx = 0; idx < 12; idx += 1) {
+    const planet = world.planets[idx];
+    if (steps > MAX_MISSION_STEPS) return fail('mission step cap reached');
+    if (state.phase !== 'play') break;
+    if (idx > 0) {
+      const dist = Math.hypot(planet.x - state.ship.x, planet.y - state.ship.y);
+      const cost = travelCostFor(dist);
+      if (!ensureFuel(cost + 25 + 150)) {
+        return fail(`could not raise fuel for the ${planet.name} leg (need ${cost + 25 + 150}, have ${Math.floor(state.ship.fuel)})`);
+      }
+      if (!game.setCourse(idx)) return fail(`could not plot course to ${planet.name}`);
+      // Fly the leg with the REAL waypoint controller (readSteering),
+      // not a raw seek chord: the straight line between two worlds can
+      // cut through an intermediate planet — the first mission run
+      // ground its hull to 0 that way (surface grazes + eject loops).
+      // The controller arcs around whichever planet's band the chord
+      // would cut, exactly as it does for the player.
+      let guard = 0;
+      while (state.travelTarget !== null && guard < 7200 && state.phase === 'play') {
+        const mv = readSteering(game.input, state, world);
+        game.step(mv.thrust, mv.steer);
+        steps += 1;
+        guard += 1;
+      }
+      if (state.travelTarget !== null) return fail(`never arrived at ${planet.name}`);
+    }
+    // Scan all 8 sites, nearest first, refuelling between them.
+    for (let s = 0; s < 8; s += 1) {
+      let site = null;
+      let siteDist = Infinity;
+      for (const cand of planet.sites) {
+        if (cand.scanned) continue;
+        const d = Math.hypot(cand.x - state.ship.x, cand.y - state.ship.y);
+        if (d < siteDist) { siteDist = d; site = cand; }
+      }
+      if (!site) break;
+      if (!ensureFuel(25 + 150)) {
+        return fail(`could not raise fuel to scan ${site.name} (have ${Math.floor(state.ship.fuel)})`);
+      }
+      if (!flyToSite(planet, site)) return fail(`could not reach ${site.name}`);
+      const near = nearestScannableSite(state, planet);
+      if (near) scanSite(state, planet, near);
+      if (!site.scanned) {
+        stepTo(site.x, site.y, 120, 1200);
+        const near2 = nearestScannableSite(state, planet);
+        if (near2) scanSite(state, planet, near2);
+      }
+      if (!site.scanned) return fail(`could not scan ${site.name}`);
+      if (state.phase !== 'play') break;
+    }
+    buyAffordable();
+  }
+
+  // The win check lives in game.step: after the 96th scan, step a few
+  // times so it fires (the ship is at the Far Light already — the
+  // nearest planet is 11, so one step is enough; ten is the guard).
+  if (state.atlas >= 96 && state.phase === 'play') {
+    for (let i = 0; i < 10 && state.phase === 'play'; i += 1) {
+      game.step(0, 0);
+      steps += 1;
+    }
+  }
+
+  const farLight = world.planets[11];
+  const won = state.phase === 'win';
+  return {
+    steps,
+    depth: depthMeters(state.ship, farLight),
+    frozen: won,
+    atlas: state.atlas,
+    phase: state.phase,
+    score: state.score,
+    data: state.data,
+    banked: state.bankedTotal,
+    relics: state.relics,
+    upgrades: { ...(state.upgrades ?? {}) },
+    fuel: Math.floor(state.ship.fuel),
+    hull: state.ship.hull,
+    time: +state.time.toFixed(1),
+    ...(won ? {} : { error: `mission ended in phase ${state.phase} with atlas ${state.atlas}/96` }),
+  };
+}
+
+/**
  * Stage a named shot on `game` (which must expose reset() and step()).
  * m4: an unimplemented shot returns frozen:false with a clear error —
  * it never silently re-stages shot 1 and pretends the shot exists.
@@ -273,5 +522,6 @@ export function stageShot(name, game) {
   if (name === '1' || name === 'cover') return stageShot1(game);
   if (name === '2' || name === 'chart') return stageShot2(game);
   if (name === '3' || name === 'heat') return stageShot3(game);
+  if (name === '4' || name === 'win') return stageShot4(game);
   return { steps: 0, depth: 0, frozen: false, error: `shot ${name} is not staged yet` };
 }

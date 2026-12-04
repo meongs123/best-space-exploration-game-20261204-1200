@@ -15,6 +15,7 @@ import {
 } from '../game/src/2-skim.js';
 import { nearestScannableSite, scanSite, atlasCount } from '../game/src/3-scan.js';
 import { stageShot } from '../game/src/7-shots.js';
+import { attachDriver } from '../game/src/8-driver.js';
 import { chartPlanetPos, chartPlanetAt, chartLabels } from '../game/src/5-hud.js';
 import { createInput, readSteering } from '../game/src/6-input.js';
 
@@ -388,10 +389,117 @@ probe('shots: unknown ?shot=N returns frozen:false with an error, never shot 1 (
   const rep9 = stageShot('9', stub);
   assert.equal(rep9.frozen, false, 'shot 9 must not freeze');
   assert.ok(rep9.error && rep9.error.includes('9'), `no clear error for shot 9: ${JSON.stringify(rep9)}`);
-  const rep4 = stageShot('4', stub);
-  assert.equal(rep4.frozen, false, 'shot 4 must not silently stage shot 1');
-  assert.ok(rep4.error && rep4.error.includes('4'), 'no clear error for shot 4');
-  console.log(`  measured: shot 9 → frozen:false, error "${rep9.error}"; shot 4 → frozen:false, error "${rep4.error}"`);
+  // Shot 4 is staged now (see the mission probe below for its full run);
+  // it must not return the old 'not staged yet' error.
+  console.log(`  measured: shot 9 → frozen:false, error "${rep9.error}"; shot 4 is staged (mission probe)`);
+});
+
+/** A headless game: the real driver (8-driver.js) on a fresh world, no
+ * DOM — the same step/setCourse the browser live loop runs. */
+function nodeGame() {
+  const game = {
+    world: generateWorld(SEED),
+    state: null,
+    input: createInput(),
+  };
+  game.state = createInitialState(game.world);
+  attachDriver(game);
+  game.reset = () => {
+    game.world = generateWorld(SEED);
+    game.state = createInitialState(game.world);
+    game.state.phase = 'play';
+  };
+  return game;
+}
+
+probe('mission: full playthrough wins — ATLAS COMPLETE 96/96 at the Far Light', () => {
+  const game = nodeGame();
+  const rep = stageShot('4', game);
+  assert.equal(rep.frozen, true, `mission did not freeze a win: ${JSON.stringify(rep)}`);
+  assert.equal(game.state.phase, 'win', `phase ${game.state.phase} after the mission`);
+  assert.equal(game.state.atlas, 96, `atlas ${game.state.atlas}/96 after the mission`);
+  assert.equal(game.state.currentPlanet, 11, `win must end at the Far Light (planet ${game.state.currentPlanet})`);
+  assert.equal(game.state.grade, 'S', `grade ${game.state.grade} on the win screen`);
+  assert.ok(game.state.hull > 0, `hull ${game.state.hull} — the ship died on the way`);
+  // Relics: held + spent on upgrades must account for all 40 (every
+  // site scanned finds its relic; the driver buys tiers as it goes).
+  let spent = 0;
+  for (const track of ['scoop', 'shield', 'tank']) {
+    const tier = game.state.upgrades[track];
+    for (let t = 0; t < tier; t += 1) spent += UPGRADE_COSTS[t];
+  }
+  assert.equal(game.state.relics + spent, 40, `relics held ${game.state.relics} + spent ${spent} != 40`);
+  assert.ok(spent > 0, 'the mission bought no upgrades at all');
+  assert.equal(rep.score, game.state.score, 'report score must match state score');
+  console.log(`  measured: WIN in ${rep.steps} steps (${(rep.steps / 3600).toFixed(1)} sim-min), score ${rep.score}, data ${rep.data}, banked ${rep.banked}, relics held ${rep.relics} + spent ${spent}, upgrades S${rep.upgrades.scoop}/H${rep.upgrades.shield}/T${rep.upgrades.tank}, fuel ${rep.fuel}, hull ${rep.hull}, time ${rep.time}s`);
+});
+
+probe('lose: hull 0 after repeated ejects flips phase to lose (SIGNAL LOST)', () => {
+  const game = nodeGame();
+  const { world, state } = game;
+  const ember = world.planets[0];
+  // Pin the ship at depth 95 m (heat ~95/s): each eject costs 15 hull
+  // and the driver re-pins it until the hull is gone. The lose check
+  // lives in the real step(), so phase must flip to 'lose' there.
+  let ejects = 0;
+  let guard = 0;
+  while (state.phase === 'play' && guard < 20000) {
+    shipAtDepth(world, state, 95);
+    state.ship.vx = 0;
+    state.ship.vy = 0;
+    const hullBefore = state.ship.hull;
+    let n = 0;
+    while (state.phase === 'play' && state.ship.hull === hullBefore && n < 600) {
+      // Re-pin every step: the eject shove would otherwise carry the
+      // ship out of the band and the test would wait on cooling.
+      shipAtDepth(world, state, 95);
+      state.ship.vx = 0;
+      state.ship.vy = 0;
+      game.step(0, 0);
+      n += 1;
+      guard += 1;
+    }
+    if (state.ship.hull < hullBefore) ejects += 1;
+    else break;
+  }
+  assert.equal(ejects, 7, `hull 100 needs 7 ejects of 15 to reach 0 (got ${ejects})`);
+  assert.equal(state.phase, 'lose', `phase ${state.phase} after the hull hit 0`);
+  assert.equal(state.ship.hull, 0, `hull ${state.ship.hull} at the loss`);
+  assert.equal(state.grade, 'D', `grade ${state.grade} on the lose screen`);
+  assert.ok(state.endReason.includes('Hull breached'), `endReason "${state.endReason}"`);
+  console.log(`  measured: 7 ejects, hull 100 -> 0, phase lose, grade D, "${state.endReason}"`);
+});
+
+probe('lose: fuel 0 far from any planet strands the ship (SIGNAL LOST)', () => {
+  const game = nodeGame();
+  const { world, state } = game;
+  // A point far from every planet (min distance checked, not assumed).
+  let px = 0;
+  let py = -12000;
+  let minD = Infinity;
+  for (const p of world.planets) minD = Math.min(minD, Math.hypot(px - p.x, py - p.y));
+  assert.ok(minD > 2000, `stranding point only ${minD.toFixed(0)} u from a planet`);
+  state.ship.x = px;
+  state.ship.y = py;
+  state.ship.vx = 0;
+  state.ship.vy = 0;
+  state.ship.fuel = 0;
+  state.ship.pendingFuel = 0;
+  game.step(0, 0);
+  assert.equal(state.phase, 'lose', `phase ${state.phase} with dry tanks far from any planet`);
+  assert.equal(state.grade, 'D', `grade ${state.grade} on the lose screen`);
+  assert.ok(state.endReason.includes('Stranded'), `endReason "${state.endReason}"`);
+  // Counter-check: dry tanks but WITHIN skim reach do not strand — the
+  // ship can still dip for pending fuel.
+  const game2 = nodeGame();
+  const ember = game2.world.planets[0];
+  game2.state.ship.x = ember.x + (ember.radius + 280 + 100);
+  game2.state.ship.y = ember.y;
+  game2.state.ship.fuel = 0;
+  game2.state.ship.pendingFuel = 0;
+  game2.step(0, 0);
+  assert.equal(game2.state.phase, 'play', 'dry tanks near a planet must not strand the ship');
+  console.log(`  measured: fuel 0 at ${minD.toFixed(0)} u from the nearest planet → lose, grade D, "${state.endReason}"; fuel 0 at band+100 u → still play`);
 });
 
 probe('chart: all 11 course costs show on the chart before any click (n1)', () => {
