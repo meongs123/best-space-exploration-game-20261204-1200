@@ -60,6 +60,23 @@ SCORE = survey data + floor(total banked fuel / 10) + relics x 50
 
 Tahap 1 ships planet 1 (Ember) playable with the full skim/bank/heat loop; the full 12-planet atlas lands in Tahap 2.
 
+## Tahap 1 status (4 Des 2026, ~19:10–20:15 WIB)
+
+- Hook SKIM THE RIM live as constants: +12 FUEL / +1 HEAT per metre of
+  depth per second; pending fuel banks at the rim; overheat ejects and
+  costs 15 hull. Skimming is the only refuel.
+- Probes: **9/9 PASS** (`node22 probes/probe.mjs`) — skim 312 fuel/s at
+  depth 26 m, bank, eject, scan, pending cap, score, determinism.
+- World-gen hash (2 runs, seed 20261204): **51664ad0** — 12 planets,
+  96 sites, 40 relics.
+- Live play (headless Chromium): 0 console errors, 1.79 ms/frame.
+- Cover shot: `screenshots/1-cover-skim.jpg` (1280×720, 89,905 bytes) —
+  mid-skim at DEPTH 26 m, +312 FUEL/s, from a real staged run
+  (`?shot=1`, 601 steps, frozen at depth 26.02 m).
+- Known gap: only 1 screenshot so far (the gate needs 3–4); shots 2–4,
+  12-planet travel, upgrades, and a reachable win land in Tahap 2.
+  Do not submit this commit as an entry yet.
+
 ## Controls
 
 - **W / A / S / D** or **arrow keys**: thrust and steer (thrust burns fuel).
@@ -73,7 +90,7 @@ The world is generated from seed **20261204** with a mulberry32 generator; the s
 
 ## Play
 
-Serve `game/` with any static server (`node serve.ts`, then open http://localhost:8080) and play in desktop Chrome. Screenshots live in `screenshots/`; shot scenes are driven by `?shot=N` with `window.__shotReady`.
+Serve `game/` with any static server (`node serve.ts`, then open http://localhost:8080) and play in desktop Chrome. Screenshots live in `screenshots/`; shot scenes are driven by `?shot=N` with `window.__shotReady`. Hand-in check: `mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts` writes `out/dossier.json` (verified 4 Des: 193,789 bytes, two runs byte-identical).
 
 ## Files
 

@@ -16,36 +16,45 @@ const MAX_STEPS = 60 * 90;
 const TARGET_DEPTH = 26;
 
 /**
- * Steer the ship toward a world point and return { thrust, steer } for one
- * fixed step — the same shape 6-input.js returns, but driven by a target
- * instead of keys.
+ * Velocity PD seek: return { thrust, steer } that drives the ship toward a
+ * world point and arrives slow. Desired velocity scales with distance
+ * (fast far away, crawling close), and the thrust points along the
+ * acceleration the velocity error asks for — so the ship brakes itself
+ * instead of overshooting the point at 400 u/s and plunging through the
+ * band. `maxSpeed` caps the approach (tight hover = small cap).
  */
-function steerToward(state, tx, ty, fullThrust) {
+function seekPoint(state, tx, ty, maxSpeed) {
   const dx = tx - state.ship.x;
   const dy = ty - state.ship.y;
   const dist = Math.sqrt(dx * dx + dy * dy);
-  if (dist < 24) return { thrust: 0, steer: 0, arrived: true };
-  const want = Math.atan2(dy, dx);
+  if (dist < 2) return { thrust: 0, steer: 0, arrived: true };
+  const speed = Math.min(maxSpeed, dist * 0.9);
+  const dvx = (dx / dist) * speed - state.ship.vx;
+  const dvy = (dy / dist) * speed - state.ship.vy;
+  const need = Math.sqrt(dvx * dvx + dvy * dvy);
+  if (need < 1.5) return { thrust: 0, steer: 0, arrived: dist < 24 };
+  const want = Math.atan2(dvy, dvx);
   let diff = want - state.ship.angle;
   while (diff > Math.PI) diff -= Math.PI * 2;
   while (diff < -Math.PI) diff += Math.PI * 2;
-  return {
-    thrust: Math.abs(diff) < 0.9 ? fullThrust : 0.3,
-    steer: Math.max(-1, Math.min(1, diff * 2.4)),
-    arrived: false,
-  };
+  // Thrust along the ship's nose only helps when the nose is roughly on
+  // the acceleration we need; otherwise turn first.
+  const thrust = Math.abs(diff) < 1.2 ? Math.min(1, need / 260) : 0;
+  return { thrust, steer: Math.max(-1, Math.min(1, diff * 2.4)), arrived: dist < 24 };
 }
 
 /**
  * Stage shot 1 (cover): fly to the nearest site on Ember, scan it for the
  * log, then dive to exactly 26 m depth and hold there until the scoop rate
- * reads +312 FUEL/s with fuel pending and heat still safe. Returns the
- * number of steps run and the depth the frame froze at.
+ * reads +312 FUEL/s with fuel pending and heat still safe. If heat climbs
+ * past 85 before the frame freezes, climb out to cool and dive again —
+ * the staging never lets the ship eject. Returns the number of steps run
+ * and the depth the frame froze at.
  */
 export function stageShot1(game) {
+  game.reset();
   const { world, state } = game;
   const ember = world.planets[0];
-  game.reset();
 
   // Pick the site nearest the ship's start for the opening scan.
   let site = null;
@@ -57,14 +66,43 @@ export function stageShot1(game) {
 
   // The depth-26 point on the near side of the planet (same bearing as the
   // ship's start, so the dive is short and the planet fills the frame).
+  // All transit arcs around the planet at a safe radius (860) instead of
+  // cutting chords: a straight line between two orbital points can dip deep
+  // into the band and cook the ship before the shot is staged.
   const bearing = Math.atan2(state.ship.y - ember.y, state.ship.x - ember.x);
   const outer = ember.radius + 280;
   const holdRadius = outer - (TARGET_DEPTH / 100) * 280;
   const hx = ember.x + Math.cos(bearing) * holdRadius;
   const hy = ember.y + Math.sin(bearing) * holdRadius;
+  const SAFE_R = outer + 160;
+  // The cool-out point: just past the rim on the same bearing.
+  const cxp = ember.x + Math.cos(bearing) * (outer + 160);
+  const cyp = ember.y + Math.sin(bearing) * (outer + 160);
 
-  let phase = 'site';
-  let bestDepthError = Infinity;
+  /** Wrapped bearing difference, goal minus current, in [-PI, PI]. */
+  function bearingDiff(goal, current) {
+    let d = goal - current;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    return d;
+  }
+
+  /**
+   * Arc step: chase a carrot 0.22 rad ahead on the safe circle toward
+   * `goalBearing`, so the flight path hugs the circle instead of cutting a
+   * chord through the atmosphere. Returns { move, arrived }.
+   */
+  function arcStep(goalBearing) {
+    const current = Math.atan2(state.ship.y - ember.y, state.ship.x - ember.x);
+    const diff = bearingDiff(goalBearing, current);
+    const step = current + Math.max(-0.22, Math.min(0.22, diff));
+    const tx = ember.x + Math.cos(step) * SAFE_R;
+    const ty = ember.y + Math.sin(step) * SAFE_R;
+    return { move: seekPoint(state, tx, ty, 150), arrived: Math.abs(diff) < 0.08 };
+  }
+
+  const siteBearing = Math.atan2(site.y - ember.y, site.x - ember.x);
+  let phase = 'siteArc';
   let steps = 0;
   let frozen = false;
   for (steps = 0; steps < MAX_STEPS && !frozen; steps += 1) {
@@ -72,30 +110,40 @@ export function stageShot1(game) {
     const near = nearestScannableSite(state, ember);
     if (near) scanSite(state, ember, near);
 
+    const depth = depthMeters(state.ship, ember);
+    // Freeze check first, on the state exactly as it will render: the
+    // displayed rate must read exactly +312/s at DEPTH 26 m.
+    if (phase === 'hold' && Math.round(12 * depth) === 312 && state.ship.pendingFuel > 40 && state.ship.heat < 88) {
+      frozen = true;
+      break;
+    }
+    // Heat safety: too hot to hold the freeze window — climb out, cool,
+    // dive again. This keeps the staging from ever ejecting.
+    if (state.ship.heat > 85 && phase !== 'cool') phase = 'cool';
+    if (phase === 'cool' && depth === 0 && state.ship.heat < 30) phase = 'arc';
+
     let move;
-    if (phase === 'site') {
-      move = steerToward(state, site.x, site.y, 1);
-      if (move.arrived || site.scanned) phase = 'dive';
-    } else if (phase === 'dive') {
-      move = steerToward(state, hx, hy, 1);
+    if (phase === 'siteArc') {
+      const arc = arcStep(siteBearing);
+      move = arc.move;
+      if (arc.arrived) phase = 'site';
+    } else if (phase === 'site') {
+      move = seekPoint(state, site.x, site.y, 200);
+      if (move.arrived || site.scanned) phase = 'arc';
+    } else if (phase === 'arc') {
+      const arc = arcStep(bearing);
+      move = arc.move;
+      if (arc.arrived) phase = 'descend';
+    } else if (phase === 'descend') {
+      // Radial descent from the safe circle to the hold point: straight
+      // down the bearing, depth rising gently to 26 m.
+      move = seekPoint(state, hx, hy, 55);
       if (move.arrived) phase = 'hold';
+    } else if (phase === 'cool') {
+      move = seekPoint(state, cxp, cyp, 180);
     } else {
-      // Hold 26 m: thrust along the radial line, inward when too shallow,
-      // outward when too deep; kill tangential drift by aiming at the hold
-      // point itself, which the radial thrust recentres on.
-      const depth = depthMeters(state.ship, ember);
-      const err = depth - TARGET_DEPTH;
-      const inward = err < 0;
-      const rx = ember.x - state.ship.x;
-      const ry = ember.y - state.ship.y;
-      const rl = Math.hypot(rx, ry) || 1;
-      const tx = state.ship.x + (inward ? rx / rl : -rx / rl) * 120;
-      const ty = state.ship.y + (inward ? ry / rl : -ry / rl) * 120;
-      move = steerToward(state, tx, ty, 0.55);
-      if (Math.abs(err) < 0.05) bestDepthError = Math.min(bestDepthError, Math.abs(err));
-      // Freeze the frame once the rate reads exactly +312/s with a haul
-      // pending and heat still in the safe band.
-      if (Math.abs(err) < 0.05 && state.ship.pendingFuel > 40 && state.ship.heat < 90) frozen = true;
+      // Hold 26 m: hover on the point until the freeze check above fires.
+      move = seekPoint(state, hx, hy, 40);
     }
     game.step(move.thrust, move.steer);
     if (state.phase !== 'play') break;

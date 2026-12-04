@@ -24,6 +24,8 @@ export const COOL_RATE = 18;
 export const THRUST_FUEL_PER_S = 6;
 export const SCAN_FUEL = 25;
 export const TANK_MAX = 1000;
+/** Pending fuel caps at two full tanks: one dive can never bank more. */
+export const PENDING_MAX = 2000;
 export const THRUST_ACCEL = 260;
 export const MAX_SPEED = 430;
 export const GRAVITY_PULL = 26;
@@ -72,7 +74,7 @@ export function skimStep(state, planet, dt) {
 
   if (inBand) {
     const rates = skimRates(depth);
-    ship.pendingFuel += rates.fuelPerSec * dt;
+    ship.pendingFuel = Math.min(PENDING_MAX, ship.pendingFuel + rates.fuelPerSec * dt);
     ship.heat += rates.heatPerSec * dt;
     if (ship.heat >= HEAT_MAX) {
       const lost = Math.floor(ship.pendingFuel);
@@ -122,6 +124,8 @@ export function skimStep(state, planet, dt) {
 export function flyStep(state, planet, thrust, steer, dt) {
   const ship = state.ship;
   ship.angle += steer * 2.6 * dt;
+  while (ship.angle > Math.PI) ship.angle -= Math.PI * 2;
+  while (ship.angle < -Math.PI) ship.angle += Math.PI * 2;
   if (state.ejectCooldown > 0) state.ejectCooldown -= dt;
   const canThrust = thrust > 0 && ship.fuel > 0 && state.ejectCooldown <= 0;
   if (canThrust) {

@@ -48,6 +48,7 @@ export function nearestScannableSite(state, planet) {
  */
 export function scanSite(state, planet, site) {
   if (site.scanned) return false;
+  if (state.phase !== 'play') return false;
   if (state.ship.fuel < SCAN_FUEL) {
     state.banner = 'NOT ENOUGH FUEL TO SCAN — SKIM THE RIM';
     state.bannerUntil = state.time + 1.8;
@@ -69,6 +70,13 @@ export function scanSite(state, planet, site) {
   }
   recomputeScore(state);
   return true;
+}
+
+/** How many relics are still unclaimed across every planet. */
+export function relicsRemaining(world) {
+  let n = 0;
+  for (const p of world.planets) for (const s of p.sites) if (s.relic && !s.scanned) n += 1;
+  return n;
 }
 
 /** How many sites are scanned across every planet (atlas progress). */

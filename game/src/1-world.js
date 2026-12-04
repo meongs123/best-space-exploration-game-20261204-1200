@@ -148,7 +148,7 @@ export function generateWorld(seed) {
 
   // Three parallax star layers across a 4000x4000 field around the origin.
   const starLayers = [];
-  const layerCounts = [60, 50, 34];
+  const layerCounts = [90, 70, 50];
   for (let layer = 0; layer < 3; layer += 1) {
     const stars = [];
     for (let i = 0; i < layerCounts[layer]; i += 1) {
@@ -172,16 +172,16 @@ export function generateWorld(seed) {
       y: (rng() - 0.5) * 3800,
       r: 520 + rng() * 620,
       color: pick(rng, nebulaColors),
-      a: 0.10 + rng() * 0.09,
+      a: 0.15 + rng() * 0.11,
     });
   }
 
-  // Asteroid / debris field around Ember: 18 lumpy rocks, each with its own
+  // Asteroid / debris field around Ember: 24 lumpy rocks, each with its own
   // seeded blob outline, craters, spin rate and drift.
   const asteroids = [];
-  for (let i = 0; i < 18; i += 1) {
+  for (let i = 0; i < 24; i += 1) {
     const angle = rng() * Math.PI * 2;
-    const dist = 900 + rng() * 1900;
+    const dist = 700 + rng() * 1900;
     const points = [];
     const n = 7 + Math.floor(rng() * 3);
     for (let k = 0; k < n; k += 1) points.push(0.72 + rng() * 0.5);
@@ -223,8 +223,9 @@ export function createInitialState(world) {
     time: 0,
     ship: {
       x: 950, y: -380, vx: 0, vy: 0, angle: Math.PI * 0.78,
-      fuel: 400, pendingFuel: 0, bankedTotal: 0, heat: 0, hull: 100,
+      fuel: 400, pendingFuel: 0, heat: 0, hull: 100,
     },
+    bankedTotal: 0,
     data: 0,
     relics: 0,
     score: 0,

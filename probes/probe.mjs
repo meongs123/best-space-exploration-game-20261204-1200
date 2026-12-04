@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { generateWorld, createInitialState, SEED } from '../game/src/1-world.js';
 import {
   depthMeters, skimRates, skimStep, flyStep, recomputeScore,
-  SKIM_FUEL_PER_M, SKIM_HEAT_PER_M, TANK_MAX,
+  SKIM_FUEL_PER_M, SKIM_HEAT_PER_M, TANK_MAX, PENDING_MAX,
 } from '../game/src/2-skim.js';
 import { nearestScannableSite, scanSite, atlasCount } from '../game/src/3-scan.js';
 
@@ -152,7 +152,7 @@ probe('determinism: same autopilot steps give the same ship state', () => {
       const steer = Math.max(-1, Math.min(1, diff * 2));
       flyStep(state, ember, 1, steer, DT);
       skimStep(state, ember, DT);
-      state.time += 0; // time advances inside fly/skim callers in main.js; here we mirror it
+      state.time += DT;
     }
     return [state.ship.x, state.ship.y, state.ship.vx, state.ship.vy, state.ship.fuel, state.ship.heat, state.ship.pendingFuel];
   }
@@ -160,6 +160,20 @@ probe('determinism: same autopilot steps give the same ship state', () => {
   const b = run();
   assert.deepEqual(a, b, 'two identical runs diverged');
   console.log(`  measured: ship after 600 steps x=${a[0].toFixed(2)} y=${a[1].toFixed(2)} fuel=${a[4].toFixed(1)} heat=${a[5].toFixed(1)} pending=${a[6].toFixed(1)}`);
+});
+
+probe('skim: pending fuel caps at two full tanks (PENDING_MAX)', () => {
+  const world = generateWorld(SEED);
+  const state = createInitialState(world);
+  const ember = shipAtDepth(world, state, 100);
+  // Skim deep for 3 sim-seconds: raw gain would be 3600, cap is 2000.
+  // (Heat would eject at ~1 s, so reset heat each step to stay in the band.)
+  for (let i = 0; i < 180; i += 1) {
+    skimStep(state, ember, DT);
+    state.ship.heat = 0;
+  }
+  assert.equal(state.ship.pendingFuel, PENDING_MAX, `pending ${state.ship.pendingFuel}`);
+  console.log(`  measured: 3 s at depth 100 -> pending capped at ${PENDING_MAX} (raw would be 3600)`);
 });
 
 probe('score: data + banked/10 + relics*50', () => {

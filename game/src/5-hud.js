@@ -62,7 +62,7 @@ export function drawHud(ctx, world, state, planet) {
   ctx.fillText(String(Math.floor(ship.fuel)), 24, 102);
   ctx.fillStyle = '#e8f2ff';
   ctx.font = '13px sans-serif';
-  ctx.fillText(`/ ${TANK_MAX}`, 24 + ctx.measureText(String(Math.floor(ship.fuel))).width + 8, 102);
+  ctx.fillText(`/ ${TANK_MAX}`, 24 + ctx.measureText(String(Math.floor(ship.fuel))).width + 14, 102);
   bar(ctx, 24, 110, 276, 10, ship.fuel / TANK_MAX, '#2ec4b6', 'rgba(255,255,255,0.14)');
   if (state.inBand) {
     ctx.fillStyle = '#ffd76a';
@@ -226,7 +226,15 @@ function drawMinimap(ctx, world, state) {
     if (p.index === 0 || p.index === 11) {
       ctx.fillStyle = 'rgba(232,242,255,0.85)';
       ctx.font = '10px sans-serif';
-      ctx.fillText(p.name, px + 6, py + 3);
+      // The Far Light sits near the minimap's right edge: label it to the
+      // left of its dot so the name is never clipped.
+      if (p.index === 11) {
+        ctx.textAlign = 'right';
+        ctx.fillText(p.name, px - 6, py + 3);
+        ctx.textAlign = 'left';
+      } else {
+        ctx.fillText(p.name, px + 6, py + 3);
+      }
     }
   }
   const shipX = cx + state.ship.x * scale;

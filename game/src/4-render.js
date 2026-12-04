@@ -1,7 +1,7 @@
 // 4-render.js — canvas rendering for RIMLIGHT.
 //
 // Dense layered 2D, no flat black sky: a 3-stop space gradient, 6 nebula
-// blobs, 3 parallax star layers, drifting debris, an 18-rock asteroid field,
+// blobs, 3 parallax star layers, drifting debris, a 24-rock asteroid field,
 // one big textured planet with a glowing atmosphere band, and a layered
 // baked ship sprite (fuselage + glass cockpit + scoop ring + panel lines +
 // soft shadow) — never a plain triangle or a neon outline. Planet and ship
@@ -9,7 +9,7 @@
 // plus gradients, so the frame stays inside the 16.6 ms budget.
 
 import { atmoOuterRadius, depthMeters } from './2-skim.js';
-import { SEED, mulberry32 } from './1-world.js';
+import { SEED, ATMO_THICKNESS, mulberry32 } from './1-world.js';
 
 export const VIEW_W = 1280;
 export const VIEW_H = 720;
@@ -285,7 +285,7 @@ function drawDebris(ctx, world, cam, time) {
     const sx = d.x + Math.sin(time * 0.05 + d.ph) * d.drift - cam.x + VIEW_W / 2;
     const sy = d.y + Math.cos(time * 0.04 + d.ph) * d.drift - cam.y + VIEW_H / 2;
     if (sx < 0 || sx > VIEW_W || sy < 0 || sy > VIEW_H) continue;
-    ctx.globalAlpha = 0.35 + 0.3 * Math.sin(time * 2 + d.ph);
+    ctx.globalAlpha = 0.5 + 0.35 * Math.sin(time * 2 + d.ph);
     ctx.beginPath();
     ctx.arc(sx, sy, d.r, 0, Math.PI * 2);
     ctx.fill();
@@ -431,6 +431,8 @@ function drawSites(ctx, planet, state, cam) {
       ctx.fillText('◆', sx, sy - 14);
     }
     if (near || state.chartOpen) {
+      // Never paint a site label under the top HUD strip.
+      if (sy < 150) continue;
       ctx.fillStyle = 'rgba(232,242,255,0.9)';
       ctx.font = '12px sans-serif';
       ctx.textAlign = 'center';

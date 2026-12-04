@@ -134,6 +134,10 @@ function tick() {
     if (input.restartPressed) game.reset();
   } else {
     if (input.chartPressed) state.chartOpen = !state.chartOpen;
+    if (input.clearWaypointPressed) {
+      state.waypoint = null;
+      input.waypoint = null;
+    }
     if (input.scanPressed) {
       const site = nearestScannableSite(state, ember);
       if (site) scanSite(state, ember, site);
@@ -160,9 +164,14 @@ window.__rimlight = game;
 window.__shotReady = false;
 
 if (shotMode) {
-  // Stage the shot synchronously, render once, then signal readiness.
+  // Stage the shot synchronously, snap the camera to the ship (a single
+  // render has no frames to smooth over), render once, then signal readiness.
   const report = stageShot(shotName, game);
   game.shotReport = report;
+  window.__shotReport = report;
+  console.info(`RIMLIGHT shot ${shotName}: ${report.frozen ? 'frozen' : 'NOT frozen'} at depth ${report.depth.toFixed(2)} m after ${report.steps} steps`);
+  game.cam.x = game.state.ship.x;
+  game.cam.y = game.state.ship.y;
   render();
   window.__shotReady = true;
 } else {

@@ -14,6 +14,7 @@ export function createInput() {
     chartPressed: false,
     launchPressed: false,
     restartPressed: false,
+    clearWaypointPressed: false,
     clickWorld: null,
   };
 }
@@ -44,6 +45,7 @@ export function attachInput(canvas, toWorld) {
     if (event.code === 'KeyM' && !event.repeat) input.chartPressed = true;
     if (event.code === 'Enter' && !event.repeat) input.launchPressed = true;
     if (event.code === 'KeyR' && !event.repeat) input.restartPressed = true;
+    if (event.code === 'Escape' && !event.repeat) input.clearWaypointPressed = true;
   });
   window.addEventListener('keyup', (event) => {
     const action = KEYMAP[event.code];
@@ -57,6 +59,8 @@ export function attachInput(canvas, toWorld) {
     const py = ((event.clientY - rect.top) / rect.height) * canvas.height;
     input.clickWorld = toWorld(px, py);
   });
+  // Right-click sets a waypoint too; never show the browser menu over the game.
+  canvas.addEventListener('contextmenu', (event) => event.preventDefault());
 
   return input;
 }
@@ -104,4 +108,5 @@ export function clearPresses(input) {
   input.chartPressed = false;
   input.launchPressed = false;
   input.restartPressed = false;
+  input.clearWaypointPressed = false;
 }
