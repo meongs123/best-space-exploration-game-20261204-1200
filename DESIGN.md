@@ -61,10 +61,12 @@ big empty black field, never a plain triangle ship.
   0.3) + 3 parallax star layers (210 stars, 10% twinkle) + 42 drifting
   debris sparkles + 24 lumpy seeded asteroids with craters and spin.
 - **Density target:** gameplay elements ≥60% of the frame; empty flat
-  area <25%. Cover frame check (measured 4 Des, shot 1): planet ~40% +
-  ship + HUD + log + minimap + asteroid + stars ≈ 70% filled. The
-  right side of the cover is still the emptiest area — Tahap 3 polish
-  should put a second distant planet in view there.
+  area <25%. Cover frame check (measured 5 Des, shot 1, final code):
+  planet ~40% + ship + HUD + log + minimap + asteroid + stars ≈ 70%
+  filled; right-side flat-dark fraction 4.7% (was ~40% at QC2) after
+  Tahap 3 put two far worlds + boosted nebula wash there. The right
+  third is still the sparsest area (starfield, not dense content) —
+  recorded honestly in the §4.6 gate table in PROGRESS.md.
 - **Readability:** headline 30–34 px; FUEL number 34 px bold; depth
   gauge 20 px; tested at 1280×720, 768×480, and 300 px wide. The cover
   shot is staged, not drawn: a real autopilot flies the real sim to a
@@ -114,3 +116,49 @@ Win: ATLAS COMPLETE (96/96) at the Far Light. Lose: hull 0 or stranded.
   x-overlap clearance; dark halo under labels; footer hint hidden
   while the chart is open. Verdant / Azure / Amber costs are hidden
   by real overlap and shown in the COURSE SET popup on click.
+
+## Tahap 3 — the full atlas, upgrades, collision, win/lose
+
+- **All 12 worlds, one mission.** The charted-rim gate is lifted
+  (`CHARTED_PLANETS` 3 → 12). The win is proven by a mission driver
+  (`stageShot4`): it plays the whole game through the real driver —
+  real paid courses, real scans, real dives, upgrades bought
+  cheapest-first — and wins in 43,080 steps: score 13,848, data
+  13,215, banked 4,333, relics 4 held + 36 spent, upgrades S3/H3/T3,
+  hull 100 throughout. The same driver runs in the browser (`?shot=4`)
+  and in the Node probes, because `stepGame` + `setCourse` live in
+  `8-driver.js` and are shared verbatim by both.
+- **Upgrades are a score trade-off, not a free power-up.** Three
+  tracks × three tiers, paid in relics — and a spent relic loses its
+  50 score points. The full set costs 36 of 40 relics, so a maxed-out
+  ship finishes with 4 relics held (200 points) instead of 40 (2000).
+  The choice is visible on the shop screen and in the win recap.
+  Scoop multiplies the skim rate (+25%/tier); Shield raises the heat
+  capacity (100 → 175) so the eject line moves; Tank raises the fuel
+  capacity (1000 → 1750) so the bank cap moves. All three are wired
+  into the real mechanics, not the HUD.
+- **Surface collision.** The ship cannot pass through a planet: it is
+  pushed back out to the surface, the inward velocity reflects at
+  half strength, and the hull takes −5 per graze (0.6 s cooldown, so
+  grinding the surface drains the hull instead of deleting it). The
+  banner names it (`HULL GRAZE — SURFACE CONTACT`). A depth-100 skim
+  sits exactly ON the surface and does not trigger — only penetration
+  does.
+- **Lose states are part of the design.** Hull 0 → SIGNAL LOST,
+  grade D. Stranded (fuel 0, no planet in reach) → SIGNAL LOST,
+  grade D. Both are reachable by play (repeated deep dives; running
+  the tanks dry far from a world) and both are proven live.
+- **M2/M3 polish.** Headline bold 30 px; two far worlds + boosted
+  nebula wash fill the right side (measured flat-dark 4.7%, was
+  ~40%). Chart labels sit on dark pills and never cover another
+  planet's name — they flip above their disc when the space below is
+  blocked, and slide sideways when a pill would paint over a
+  neighbour's name.
+- **Gate visual §4.6 (final cover vs the user's reference): 10/10
+  on the letter of the criteria** (QC2: 4/10), with three honest
+  weaknesses in PROGRESS.md — the far-world disc is smooth, the ship
+  is small next to the reference character, the right third is sparse
+  starfield. Blind panel was not run (single-agent session).
+- **Sound.** WebAudio blips (`9-sound.js`): bank chime, heat alarm,
+  scan tick, buy blip — render-side only, lazy AudioContext, fully
+  guarded; no mute key yet.

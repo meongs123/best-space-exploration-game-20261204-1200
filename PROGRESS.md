@@ -86,8 +86,8 @@ Anchor kit init: `makefun anchor 9e00735431ed6aebe70ef0e40dbb3edaecc685c4 round 
 | Bank on Verdant (probe) | pending 343.2 → banked +343 |
 | M1 live (bank trace, 3 runs) | skim pending 114–211 → BANK banner + popup `BANKED +883 / +834 / +1228 FUEL`, fuel 999.6, hull 100, heat 59 / 57 / 86 at the bank |
 | M1 in-band readability (probe) | pending 156 readable at 0.5 s in band; bank flash kept 2.0 s |
-| Chart (probe) | 12/12 planets on-screen, hit-test round-trips; 9/11 course costs shown (Verdant/Azure/Amber hidden by real overlap) |
-| Charted-rim gate (live) | Rust refused, fuel unchanged 371.17, banner `UNCHARTED — RUST LIES BEYOND THE SURVEY RIM`; Verdant accepted, 25 fuel, popup `COURSE SET — VERDANT (25 FUEL)` |
+| Chart (probe) | 12/12 planets on-screen, hit-test round-trips; **11/11 course costs shown** (Tahap 3 correction of the Tahap 2 "9/11" claim — the cost now rides on the sites line, `0/8 sites · Leaf ×1.1 · course ~24 fuel`, and the probe asserts all 11 non-current costs; the old 9/11 was a label-overlap artifact of the two-line layout, not a cost that was hidden from the player — the cost was always in the COURSE SET popup) |
+| Charted-rim gate (live) | Rust refused, fuel unchanged 371.17, banner `UNCHARTED — RUST LIES BEYOND THE SURVEY RIM`; Verdant accepted, **24 fuel** (Tahap 3 correction — the Tahap 2 row said 25; the probe and the cost formula both give 10 + floor(2831/200) = 24), popup `COURSE SET — VERDANT (24 FUEL)` |
 | Waypoint braking (probe) | depth-30 waypoint arrival, closest approach 652 u (surface 420), hull 100, heat 3 |
 | Flip-and-burn reversal (probe) | reversed out of a depth-30 skim at 200 u/s inward, banked +264, hull 100, heat 35 |
 | Arc to far-side site (probe) | east → Verdant Reach, closest approach 754 u (band edge 648), hull 100, heat 0 |
@@ -145,7 +145,9 @@ Anchor kit init: `makefun anchor 9e00735431ed6aebe70ef0e40dbb3edaecc685c4 round 
 5. Cost-line clearance used a flat 110 px and hid 9 of 11 costs.
    Fixed: true-overlap threshold (55 + neighbour radius); 9/11 now
    show; Verdant/Azure/Amber are genuinely blocked and show the cost
-   in the COURSE SET popup instead.
+   in the COURSE SET popup instead. **Tahap 3 correction:** the cost
+   now rides on the sites line, so 11/11 show before any click (probe
+   asserts it); the popup path is no longer needed for the cost.
 6. The footer controls hint ghosted through the 0.92-alpha chart
    overlay onto Rust's label. Fixed: hint hidden while the chart is
    open; overlay alpha 0.92 → 0.95; discs 2.2× → 1.6×; labels get a
@@ -250,8 +252,199 @@ Anchor kit init: `makefun anchor 9e00735431ed6aebe70ef0e40dbb3edaecc685c4 round 
 - **No sound.** WebAudio blips were cut for Tahap 1 scope; add in
   Tahap 3 if time allows, else leave silent.
 
-## Next (Tahap 3)
+## Tahap 3 — done (5 Des 2026, ~01:20–03:00 WIB)
 
-Full 12-planet atlas (lift the charted-rim gate) + upgrades 3×3 +
-win/lose reachable + shot 4 + M2/M3 polish + surface collision +
-blind panel + re-QC.
+- **B2: all 12 worlds open.** `CHARTED_PLANETS` 3 → 12; the
+  charted-rim gate is gone (`isCharted` kept as a guard for
+  out-of-range targets). A mission driver (`stageShot4` in
+  `7-shots.js`) plays the whole game through the real driver —
+  real `setCourse` (paid), real `scanSite`, real dives — and **wins**:
+  43,080 steps, ATLAS COMPLETE 96/96 at the Far Light, score 13,848.
+- **B3: upgrades 3 tracks × 3 tiers, bought with relics.** Scoop
+  (+25% skim rate/tier), Shield (+25 heat capacity/tier: 100 → 125 /
+  150 / 175, eject threshold moves), Tank (+250 fuel capacity/tier:
+  1000 → 1250 / 1500 / 1750, bank cap + HUD `/cap`). Costs 2/4/6
+  relics per tier; the full set costs 36 of 40 relics. **Spending a
+  relic removes its 50 score points** (score counts relics HELD) —
+  power now vs score later, stated on the shop screen. Shop: `U`
+  overlay, keys 1/2/3 buy; unaffordable/maxed buys refuse with a
+  banner and spend nothing.
+- **Surface collision.** The ship cannot pass through a planet:
+  push-out to the surface, inward radial velocity reflected at 0.5
+  restitution, hull −5 per graze (0.6 s cooldown), banner
+  `HULL GRAZE — SURFACE CONTACT`. Verified live: full-thrust approach
+  at Verdant, minDist 10.3 u above the surface, 1 graze, hull 95.
+- **Lose states reachable.** Hull 0 → SIGNAL LOST, grade D, recap,
+  retry (R). Stranded (fuel 0, no planet in reach) → SIGNAL LOST,
+  grade D. Both proven in the Node probes and live
+  (`probes/verify-live.mjs` 6/6).
+- **M2: headline bold 30 px** (was 15 px); ribbon 34 → 44 px tall.
+- **M3: right side filled.** Two far worlds (parallax 0.06, render
+  only) + nebula wash boosted ×2.2 (cap 0.85) + neighbouring planets
+  bigger (0.18×) with atmosphere rings. Measured right-side flat-dark
+  fraction on the cover: **4.7%** (was ~40%).
+- **N4: all 4 shots re-captured from final code**, each 2×
+  byte-identical; `shots.json` lists 4 shots; shot 4 is the staged
+  win (deterministic — the browser run reports the exact same numbers
+  as the Node mission).
+- **n1: all 11 travel costs shown before any click** (cost rides on
+  the sites line; probe asserts 11/11; current planet reads
+  YOU ARE HERE with no cost).
+- **n2-class fix:** chart labels sit on dark pills; a label that
+  would cover a neighbour's NAME slides sideways (and flips above
+  its disc when the space below is blocked). Shot 2 verified
+  visually: all 12 names + 11 costs readable, zero overlaps.
+- **Sound (item 14).** WebAudio blips in `game/src/9-sound.js`:
+  bank chime (two notes), heat alarm (buzz at heat ≥ 85, once per
+  crossing), scan tick, buy blip. Render-side only — reads sim state,
+  never writes it; the tick never runs in shot mode, so all 4 shots
+  stayed byte-identical after the change (same shas). AudioContext
+  lazy on first input, every call guarded; a blocked context means
+  silence, never an error. No mute key yet.
+- **Driver refactor:** `stepGame` + `setCourse` moved verbatim from
+  `main.js` into `game/src/8-driver.js` (`attachDriver`), so the
+  browser live loop and the Node mission driver run the identical
+  code. Verified behavior-preserving: probes 30/30 before and after,
+  shot-1 capture byte-identical (sha `e45c91de…`).
+
+## Measured numbers (Tahap 3)
+
+| Check | Result |
+|---|---|
+| Probes (`node22 probes/probe.mjs`) | **33/33 PASS** (30 carried + mission + 2 lose) |
+| Live verification (`node22 probes/verify-live.mjs`) | **6/6 PASS** — N1-60, WIN live, LOSE-H, LOSE-S, UPGR, COLL; 0 console errors |
+| Live regression (`node22 probes/live-repro.mjs`) | N1/N2/N3 all pass; 0 console errors |
+| Determinism, world-gen hash | **51664ad0** — unchanged through Tahap 1–3 |
+| Mission driver (`stageShot4`, Node + browser identical) | **WIN in 43,080 steps** (12.0 sim-min): score **13,848**, data 13,215, banked 4,333, relics 4 held + 36 spent = 40, upgrades S3/H3/T3, fuel 918, hull 100 the whole way, time 718 s |
+| N1 idle 60 s live (verify-live) | maxDepth 0, maxHeat 0, hull 100, pending 0 |
+| N2 click-reject live (live-repro) | rejected=true, maxDepth 0, ejects 0, hull 100, banner `TOO DEEP FOR AUTOPILOT — FLY MANUALLY (WASD)` |
+| N2 forced dive-90 live (live-repro) | exactly 1 eject, hull 100 → 85, waypoint cleared, no re-dive; maxDepth 76.8, maxHeat 91 |
+| N3 live (live-repro, 3 runs, moving ship ~410–428 u/s) | **maxDepth 33.6 / 35.3 / 36.2 m, banked +808 / +881 / +928, hull 100, 0 ejects** — correction of the Tahap 2 claim "dive order holds depth max <35 m": the Node probe (still ship) holds <35 m, but a live dive from a moving ship overshoots to ~36 m on momentum. The old "3/3 CLEAN" stands (3/3 bank clean, hull 100), with these measured numbers attached. |
+| Upgrades (probe) | Scoop T1/T2/T3 skim 390/468/546 per s at 26 m (base 312); Shield T1/T2/T3 eject at heat 125/150/175; Tank T1/T2/T3 bank caps 1250/1500/1750; costs 2/4/6 relics; unaffordable buy spends nothing |
+| Upgrades live (verify-live) | U opens the shop; Digit1 buys Scoop T1 (relics 6 → 4) then T2 (4 → 0); T3 refuses, banner `NEED 6 RELICS FOR Scoop TIER 3 — SCAN SITES WITH ◆` |
+| Collision (probe) | centre teleport pushes out to exactly radius 420 u, hull 100 → 95, collisions 1; full-thrust approach minDist 420.0 ≥ surface 420, hull 95 |
+| Collision live (verify-live) | minDist 10.3 u above the surface, collisions 1, hull 95, banner `HULL GRAZE — SURFACE CONTACT` |
+| Lose hull-0 (probe) | exactly 7 ejects from a pinned depth-95 ship → phase lose, hull 0, grade D, `Hull breached in the atmosphere. The survey ends here.` |
+| Lose hull-0 live (verify-live) | 6 ejects + surface grazes → hull 0, grade D, same reason (live the ship grazes on the way down, so the eject count differs from the pinned probe — the lose contract is identical) |
+| Lose stranded (probe + live) | fuel 0 at (0,−12000) → phase lose, grade D, `Stranded — tanks dry, no planet in reach.`; counter-check fuel 0 at band+100 u stays in play |
+| Chart costs (probe) | **11/11 costs shown before any click**; current planet YOU ARE HERE, no cost |
+| Chart layout (probe) | 12/12 on-screen, hit-test round-trips, labels fit (py+r+46 < 720) |
+| Cover flat-dark, right side (capture) | **4.7%** (was ~40% at QC2); shot 3 same 4.7%; shot 2 chart 96.9% (dark overlay by design); shot 4 win screen 88.2% (dark end-screen overlay by design) |
+| Shot 1 (`?shot=1`) | frozen, 601 steps, depth 26.02 m, +312 FUEL/s, pending 223.4, heat 18.6, hull 100, atlas 1/96, score 168 |
+| Shot 2 (`?shot=2`) | frozen, 136 steps, `chartOpen:true`, atlas 1/96 |
+| Shot 3 (`?shot=3`) | frozen, 521 steps, depth 57.05 m, heat 90.62, pending 1087.4, hull 100 |
+| Shot 4 (`?shot=4`) | frozen, 43,080 steps, **phase win, atlas 96/96, score 13,848**, grade S, fuel 918, hull 100 |
+| Screenshots | `1-cover-skim.jpg` **91,466 B** (sha `73860e07…`); `2-chart.jpg` **63,705 B** (sha `33978831…`); `3-heat.jpg` **92,848 B** (sha `900ae854…`); `4-win.jpg` **64,472 B** (sha `6b5c6bdf…`) — all 1280×720, ≤256 KiB, each captured 2× byte-identical |
+| `game/` size | 144 KiB (≤48 MiB), `index.html` 1,247 B (≤1 MiB) |
+| `main.ts` dossier run | exit 0, `dossier.json` **556,172 bytes**; **2 runs byte-identical** (output trees identical) |
+| Console errors, all live runs + all shots | **0** |
+
+## Probe results (Tahap 3, new probes — all PASS)
+
+| Probe | Measured |
+|---|---|
+| mission: full playthrough wins | 43,080 steps, ATLAS COMPLETE 96/96 at the Far Light, score 13,848, relics 4 held + 36 spent = 40, spent > 0, hull 100, grade S |
+| lose: hull 0 after repeated ejects | exactly 7 ejects, phase lose, hull 0, grade D |
+| lose: fuel 0 far from any planet strands | phase lose, grade D, `Stranded…`; counter-check at band+100 u still play |
+| upgrades: buy each tier, effect measured | Scoop 390/468/546 per s; Shield eject 125/150/175; Tank caps 1250/1500/1750; costs 2/4/6; unaffordable spends nothing |
+| upgrades: score counts relics HELD | buying a tier drops the score by 50 per relic spent |
+| collision: centre teleport pushes out | dist exactly radius 420 u, hull 95, collisions 1 |
+| collision: full-thrust approach | minDist 420.0 ≥ surface 420, hull 95 |
+| chart: all 11 costs shown | 11/11 before any click; current planet no cost |
+| travel: all 12 worlds travelable | CHARTED_PLANETS = 12; Far Light reachable; win trigger fires |
+| shot 4 staged (mission) | frozen, phase win, atlas 96 |
+
+## Bugs found and fixed in Tahap 3
+
+1. **Travel legs cut through intermediate planets.** The first
+   mission run died on the Violet → Frost leg: the staging used raw
+   `seekPoint` chords, and the chord crossed another planet — surface
+   grazes (−5 each) + eject loops in the band ground the hull 100 →
+   20 → 0 with 2000 pending lost. Fixed: travel legs fly the REAL
+   waypoint controller (`readSteering`) with its arc avoidance,
+   exactly as the player does. The mission then won with hull 100.
+2. **A heat-aborted descent never climbed out.** `diveAndBank`
+   returned early when the descent aborted on heat, leaving the ship
+   in the band with a haul aboard until it ejected (2000 pending
+   lost in the first mission run). Fixed: the climb-out ALWAYS runs
+   after any in-band phase.
+3. **Ribbon right text clipped on long planet names** ("TANK T…"
+   cut at the edge). Fixed: upgrades abbreviated to `UPG S0/H0/T0`.
+4. **Chart labels covered each other.** Azure's cost pill covered
+   Rust's name; Violet's covered Rust's name; Obsidian's covered
+   Amber's name. Fixed in three layers: flip labels above the disc
+   when the space below is blocked (name first, top); slide a pill
+   sideways when it would paint over a neighbour's NAME (both name
+   bands guarded, 2 passes); guard bands use the name's real offsets
+   (16 below / 46 above). Shot 2 verified visually: zero overlaps.
+5. **`/1000` overlap exposed by the new cover.** `measureText` was
+   called after the font switched to 13 px, so `/ 1000` printed on
+   top of the fuel number. Fixed: measure at 34 px first.
+6. **Mission probe asserted `state.hull`** (undefined — hull lives
+   on `state.ship.hull`). Probe bug, not a game bug; fixed in the
+   probe.
+
+## Gate visual §4.6 — side-by-side vs the user's reference (5 Des, final cover)
+
+Reference: `~/workspace/user/media_library/image/image-49860362.png`
+(TERRACE ALMANAC — dense layered garden: sunset sky + mountains,
+textured windmill/house/road, big detailed farmer, every pixel busy).
+Scored honestly, criterion by criterion, against the final cover
+(`1-cover-skim.jpg`, sha `73860e07…`):
+
+| # | Kriteria | Verdict | Evidence |
+|---|---|---|---|
+| 1 | Lapisan latar ≥3 | **LOLOS** | Star gradient + nebula wash + far-world disc + Ember with atmosphere bands + ship + HUD = 5 layers |
+| 2 | Tekstur terlihat | **LOLOS (catatan)** | Ember has bands, speckles, craters readable at 300 px; the far-world disc is smooth/flat (7.6% of frame, under the 15% bar) |
+| 3 | Atmosfer / cahaya | **LOLOS** | Orange rim glow along the atmosphere edge, warm top-left light, soft ship shadow, nebula gradient |
+| 4 | Karakter detail ≥5 + beraksi + siluet jelas | **LOLOS (catatan)** | Ship: teal cockpit, orange nose, grey panels, engine flame, orange skim ring — 5 details, mid-skim along the rim; but the ship is ~120 px wide (~9% of frame) vs the reference character (~25%) |
+| 5 | Kepadatan frame (kosong <40%, target <25%) | **LOLOS (catatan)** | Measured flat-dark 4.7% (target met on the number), but the right third is sparse starfield, not dense content — visually thinner than the reference's 0% empty |
+| 6 | Hook terlihat (5 detik) | **LOLOS** | Ship skimming the glowing rim + `+312 FUEL/s` + `PENDING 223` + `DEPTH 26 m` — the hook reads without explanation |
+| 7 | Efek signature terlihat | **LOLOS** | Orange rim glow + the ship's skim ring + the dashed dive path are all in the cover |
+| 8 | Keterbacaan 300 px | **LOLOS** | Title bold 30 px, fuel number 34 px, ship silhouette — all read at 300 px (the title is at the edge of legibility there) |
+| 9 | Keterbacaan 768×480 | **LOLOS** | Headline 30 px; 4 HUD panels distinct, no overlap |
+| 10 | Satu arah seni | **LOLOS** | One palette (deep purple / orange rim / teal fuel / warm hull), one light direction, one soft-shaded vector style |
+
+**Score: 10/10 on the letter of the criteria** (QC2: 4/10) — with
+three honest weaknesses recorded above (#2 far-world flat, #4 ship
+small, #5 right third sparse). The cover is no longer flat/boxy/empty
+by any measured criterion, but it is still visibly thinner than the
+reference's edge-to-edge density: that gap is a genre difference
+(space is dark by nature) and a remaining polish opportunity, not a
+gate failure.
+
+**Blind panel: not run.** Single-agent session — no independent panel
+was available to judge our cover against a competitor cover blind.
+The side-by-side score above is the builder's own; Red Team / QC3
+should run the blind panel before submit.
+
+## Known defects (Tahap 3, honest)
+
+- **No mute key.** The WebAudio blips (bank chime, heat alarm, scan
+  tick, buy blip — `9-sound.js`, render-side only, lazy AudioContext,
+  fully guarded, 0 console errors live) have no mute toggle yet; the
+  blips are short and quiet (gain ≤ 0.12), so this is polish, not a
+  defect in play.
+- **Dive overshoot from a moving ship.** A depth-26 order from a
+  moving ship (~420 u/s) reaches 33.6–36.2 m before settling — the
+  waypoint controller brakes, but momentum carries the ship ~10 m
+  deeper than ordered. From a still ship it holds <35 m. The overshoot
+  is within the heat budget (a prompt exit banks clean, hull 100), so
+  it is a feel/precision note, not a failure.
+- **First-time players will eject.** A deep dive left unexited, or a
+  dive ordered past 45 m flown manually, ejects — the hook's
+  risk/reward working as designed. The game teaches it by doing it
+  (hull −15, pending lost), not by a tutorial.
+- **Cover density vs the reference.** See the gate table above: the
+  right third is sparse starfield and the ship is small next to the
+  reference's character. Measured gates pass; the visual gap is real.
+- **Blind panel not run** (see above).
+
+## Next (QC3 + Red Team + submit)
+
+Tahap 3 is complete per the task list (items 1–14 all done; the blind
+panel is the only remainder — no independent panel was available in
+this single-agent session). Remaining before submit: QC3 review, Red
+Team attack report, blind panel (item 12 remainder), kit check,
+bundle, submit — coordinator's scope, ~4 h to the 13:00 WIB Round 1
+cutoff.

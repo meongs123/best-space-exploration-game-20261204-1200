@@ -15,12 +15,20 @@ import { drawHud, drawChart, drawUpgrades, drawTitle, drawEnd, chartPlanetAt } f
 import { attachInput, readSteering, clearPresses } from './6-input.js';
 import { stageShot, STEP } from './7-shots.js';
 import { attachDriver } from './8-driver.js';
+import { createSound } from './9-sound.js';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 canvas.width = VIEW_W;
 canvas.height = VIEW_H;
 ctx.imageSmoothingEnabled = true;
+
+// Sound (9-sound.js): blips only, created lazily on first input, fully
+// guarded — a blocked AudioContext just means silence, never an error.
+const sound = createSound();
+// Last-seen values for the blip triggers (render-side only).
+let lastBanked = 0;
+let heatWasHot = false;
 
 const params = new URLSearchParams(window.location.search);
 const shotName = params.get('shot');
@@ -86,6 +94,10 @@ function tick() {
   const { state, world } = game;
   const planet = nearestPlanet(world, state.ship).planet;
 
+  // First real input unlocks audio (a user gesture is required); the
+  // call is idempotent and a no-op when audio is unavailable.
+  if (input.keys.size > 0 || input.clickWorld || input.clickScreen) sound.unlock();
+
   if (state.phase === 'title') {
     if (input.launchPressed || input.clickWorld) {
       state.phase = 'play';
@@ -115,6 +127,7 @@ function tick() {
         logDiscovery(state, `Upgrade bought: ${res.message}`);
         state.popup = res.message;
         state.popupUntil = state.time + 2.2;
+        sound.buy();
       }
       input.clickWorld = null;
     }
@@ -133,7 +146,10 @@ function tick() {
     }
     if (input.scanPressed) {
       const site = nearestScannableSite(state, planet);
-      if (site) scanSite(state, planet, site);
+      if (site) {
+        scanSite(state, planet, site);
+        sound.scan();
+      }
     }
     if (input.waypoint === null && state.waypoint) input.waypoint = state.waypoint;
     const { thrust, steer } = readSteering(input, state, world);
@@ -142,6 +158,13 @@ function tick() {
     // the waypoint re-arm above, so a dive hover never counts as idle.
     state.stationKeep = input.keys.size === 0 && !input.waypoint && !state.waypoint;
     game.step(thrust, steer);
+    // Sound triggers (render-side only — they read the sim, never
+    // write it): a bank chimes, heat crossing 85 upward buzzes once.
+    if (state.bankedTotal > lastBanked) sound.bank();
+    lastBanked = state.bankedTotal;
+    if (state.ship.heat >= 85 && !heatWasHot) sound.alarm();
+    heatWasHot = state.ship.heat >= 85;
+    if (state.ship.heat < 60) heatWasHot = false;
     if (input.restartPressed) game.reset();
   }
   clearPresses(input);
