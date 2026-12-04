@@ -25,6 +25,7 @@ const st = () => page.evaluate(() => {
     heat: +s.ship.heat.toFixed(0), hull: s.ship.hull, depth: +depth.toFixed(1),
     inBand: s.inBand, cp: s.currentPlanet, tt: s.travelTarget, wp: !!s.waypoint,
     speed: +Math.hypot(s.ship.vx, s.ship.vy).toFixed(0), banked: s.bankedTotal,
+    banner: s.banner, bannerUntil: s.bannerUntil, time: s.time,
     log: s.log.map((e) => e.text),
   };
 });
@@ -42,6 +43,19 @@ async function travelToVerdant() {
   let s;
   for (let i = 0; i < 40; i++) { await sleep(500); s = await st(); if (s.cp === 1 && s.tt === null) break; }
   return { setCourse: r, arrived: s };
+}
+// Order a dive the way a player does: a click in world coordinates.
+// The click goes through trySetWaypoint (main.js), which rejects dives
+// deeper than 45 m — the real N2 rejection path.
+async function clickAtDepth(planetIdx, depthM) {
+  return page.evaluate(({ planetIdx, depthM }) => {
+    const g = window.__rimlight; const p = g.world.planets[planetIdx]; const sh = g.state.ship;
+    const b = Math.atan2(sh.y - p.y, sh.x - p.x);
+    const outer = p.radius + 280;
+    const w = { x: p.x + Math.cos(b) * (outer - (depthM / 100) * 280), y: p.y + Math.sin(b) * (outer - (depthM / 100) * 280) };
+    g.input.clickWorld = w;
+    return w;
+  }, { planetIdx, depthM });
 }
 async function setWaypointAtDepth(planetIdx, depthM) {
   return page.evaluate(({ planetIdx, depthM }) => {
@@ -76,6 +90,22 @@ for (let i = 0; i < 120; i++) {
 console.log('N1_IDLE_30S', JSON.stringify({ maxDepth, maxHeat, hull: s.hull, depth: s.depth, heat: s.heat, pending: s.pending, inBand: s.inBand, wp: s.wp, log: s.log.slice(-2) }));
 
 // ---- N2: dive-90 waypoint (fresh page) ----
+// N2a — the player path: a CLICK on a depth-90 point. trySetWaypoint
+// must REJECT it with the TOO DEEP banner; the ship never dives,
+// hull stays 100, no eject, no waypoint is plotted.
+s = await travelToVerdant();
+await clickAtDepth(1, 90);
+let rejected = false; let maxD2a = 0; let ejectCountA = 0; let lastHullA = 100;
+for (let i = 0; i < 40; i++) {
+  await sleep(250); s = await st();
+  maxD2a = Math.max(maxD2a, s.depth);
+  if (s.banner && s.banner.includes('TOO DEEP')) rejected = true;
+  if (s.hull < lastHullA) { ejectCountA += 1; lastHullA = s.hull; }
+}
+console.log('N2_CLICK_REJECT', JSON.stringify({ rejected, maxDepth: maxD2a, ejects: ejectCountA, hull: s.hull, depth: s.depth, wp: s.wp, banner: s.banner }));
+// N2b — the direct-set path (a dive forced past the rejection, e.g. a
+// stale waypoint): one eject at most, and the eject CLEARS the
+// waypoint — no re-dive loop back to the same point.
 s = await travelToVerdant();
 await setWaypointAtDepth(1, 90);
 let maxD2 = 0; let maxH2 = 0; let ejectCount = 0; let lastHull = 100;
