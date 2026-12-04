@@ -44,109 +44,111 @@ export function drawHud(ctx, world, state, planet) {
   const tankCap = tankCapacity(state);
   const heatCap = heatCapacity(state);
 
-  // Title ribbon (wraps to two lines at this width). Opaque (m3).
+  // Title ribbon (M2: headline 30 px, readable at 300 px and 768x480 —
+  // the old 15 px title vanished when the cover was downscaled). The
+  // ribbon is 44 px tall; the HUD panels below shift down 10 px to match.
   ctx.fillStyle = 'rgba(10,7,24,1.0)';
-  ctx.fillRect(0, 0, VIEW_W, 34);
+  ctx.fillRect(0, 0, VIEW_W, 44);
   ctx.fillStyle = '#ffd76a';
-  ctx.font = 'bold 15px sans-serif';
+  ctx.font = 'bold 30px sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText('RIMLIGHT — SKIM THE RIM', 14, 22);
+  ctx.fillText('RIMLIGHT — SKIM THE RIM', 14, 32);
   ctx.fillStyle = '#e8f2ff';
   ctx.font = '13px sans-serif';
   ctx.textAlign = 'right';
   const up = state.upgrades ?? { scoop: 0, shield: 0, tank: 0 };
-  ctx.fillText(`SEED ${SEED}  ·  ${planet.name} · ${planet.gradeName} fuel (grade ${planet.grade} ×${mult.toFixed(1)})  ·  SCOOP T${up.scoop} · SHIELD T${up.shield} · TANK T${up.tank}`, VIEW_W - 14, 22);
+  ctx.fillText(`SEED ${SEED}  ·  ${planet.name} · ${planet.gradeName} fuel (grade ${planet.grade} ×${mult.toFixed(1)})  ·  SCOOP T${up.scoop} · SHIELD T${up.shield} · TANK T${up.tank}`, VIEW_W - 14, 28);
 
   // FUEL panel — the big number, with the live scoop rate beside it.
-  panel(ctx, 12, 46, 300, 86);
+  panel(ctx, 12, 56, 300, 86);
   ctx.fillStyle = '#8a93a8';
   ctx.font = 'bold 12px sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText('FUEL', 24, 66);
+  ctx.fillText('FUEL', 24, 76);
   ctx.fillStyle = '#2ec4b6';
   ctx.font = 'bold 34px sans-serif';
-  ctx.fillText(String(Math.floor(ship.fuel)), 24, 102);
+  ctx.fillText(String(Math.floor(ship.fuel)), 24, 112);
   ctx.fillStyle = '#e8f2ff';
   ctx.font = '13px sans-serif';
   // m6: clear space between the big fuel number and "/1000" (or the
   // Tank-upgraded capacity — the cap shown is the live one).
-  ctx.fillText(`/ ${tankCap}`, 24 + ctx.measureText(String(Math.floor(ship.fuel))).width + 24, 102);
-  bar(ctx, 24, 110, 276, 10, ship.fuel / tankCap, '#2ec4b6', 'rgba(255,255,255,0.14)');
+  ctx.fillText(`/ ${tankCap}`, 24 + ctx.measureText(String(Math.floor(ship.fuel))).width + 24, 112);
+  bar(ctx, 24, 120, 276, 10, ship.fuel / tankCap, '#2ec4b6', 'rgba(255,255,255,0.14)');
   if (state.inBand) {
     // M1: the haul at risk is always visible WHILE skimming — rate,
     // pending, depth, three lines on the right of the FUEL panel.
     ctx.fillStyle = '#ffd76a';
     ctx.font = 'bold 16px sans-serif';
     ctx.textAlign = 'right';
-    ctx.fillText(`+${Math.round(rates.fuelPerSec)} FUEL/s`, 300, 66);
-    ctx.fillText(`PENDING ${Math.floor(ship.pendingFuel)}`, 300, 86);
-    ctx.fillText(`DEPTH ${depth.toFixed(0)} m`, 300, 106);
+    ctx.fillText(`+${Math.round(rates.fuelPerSec)} FUEL/s`, 300, 76);
+    ctx.fillText(`PENDING ${Math.floor(ship.pendingFuel)}`, 300, 96);
+    ctx.fillText(`DEPTH ${depth.toFixed(0)} m`, 300, 116);
     ctx.textAlign = 'left';
   } else if (state.time < state.lastBankedUntil && state.lastBanked > 0) {
     // M1: keep "BANKED +n" readable for 2 s after the bank lands.
     ctx.fillStyle = '#2ec4b6';
     ctx.font = 'bold 16px sans-serif';
     ctx.textAlign = 'right';
-    ctx.fillText(`BANKED +${state.lastBanked}`, 300, 66);
+    ctx.fillText(`BANKED +${state.lastBanked}`, 300, 76);
     ctx.textAlign = 'left';
   } else if (ship.pendingFuel >= 1) {
     ctx.fillStyle = '#ffd76a';
     ctx.font = 'bold 16px sans-serif';
     ctx.textAlign = 'right';
-    ctx.fillText(`PENDING ${Math.floor(ship.pendingFuel)}`, 300, 66);
+    ctx.fillText(`PENDING ${Math.floor(ship.pendingFuel)}`, 300, 76);
     ctx.textAlign = 'left';
   }
 
   // HEAT panel. Thresholds are fractions of the live capacity, so a
   // Shield upgrade moves the red line with the eject threshold.
-  panel(ctx, 324, 46, 210, 86);
+  panel(ctx, 324, 56, 210, 86);
   ctx.fillStyle = '#8a93a8';
   ctx.font = 'bold 12px sans-serif';
-  ctx.fillText(heatCap > HEAT_MAX ? `HEAT (cap ${heatCap})` : 'HEAT', 336, 66);
+  ctx.fillText(heatCap > HEAT_MAX ? `HEAT (cap ${heatCap})` : 'HEAT', 336, 76);
   const heatFrac = ship.heat / heatCap;
   const heatColor = heatFrac >= 0.85 ? '#ff3b30' : heatFrac >= 0.55 ? '#ffb52e' : '#ff9a3c';
   ctx.fillStyle = heatColor;
   ctx.font = 'bold 30px sans-serif';
-  ctx.fillText(`${Math.floor(ship.heat)}°`, 336, 100);
-  bar(ctx, 336, 110, 186, 10, heatFrac, heatColor, 'rgba(255,255,255,0.14)');
+  ctx.fillText(`${Math.floor(ship.heat)}°`, 336, 110);
+  bar(ctx, 336, 120, 186, 10, heatFrac, heatColor, 'rgba(255,255,255,0.14)');
   ctx.fillStyle = '#e8f2ff';
   ctx.font = '12px sans-serif';
-  ctx.fillText(heatFrac >= 0.85 ? 'OVERHEAT!' : heatFrac >= 0.55 ? 'HOT — BANK SOON' : 'cool', 420, 96);
+  ctx.fillText(heatFrac >= 0.85 ? 'OVERHEAT!' : heatFrac >= 0.55 ? 'HOT — BANK SOON' : 'cool', 420, 106);
 
   // HULL panel.
-  panel(ctx, 546, 46, 150, 86);
+  panel(ctx, 546, 56, 150, 86);
   ctx.fillStyle = '#8a93a8';
   ctx.font = 'bold 12px sans-serif';
-  ctx.fillText('HULL', 558, 66);
+  ctx.fillText('HULL', 558, 76);
   ctx.fillStyle = '#e8f2ff';
   ctx.font = 'bold 30px sans-serif';
-  ctx.fillText(String(Math.floor(ship.hull)), 558, 100);
-  bar(ctx, 558, 110, 126, 10, ship.hull / 100, '#8a7f70', 'rgba(255,255,255,0.14)');
+  ctx.fillText(String(Math.floor(ship.hull)), 558, 110);
+  bar(ctx, 558, 120, 126, 10, ship.hull / 100, '#8a7f70', 'rgba(255,255,255,0.14)');
 
   // ATLAS / RELICS / SCORE panel.
-  panel(ctx, 708, 46, 260, 86);
+  panel(ctx, 708, 56, 260, 86);
   ctx.fillStyle = '#8a93a8';
   ctx.font = 'bold 12px sans-serif';
-  ctx.fillText('ATLAS', 720, 66);
+  ctx.fillText('ATLAS', 720, 76);
   ctx.fillStyle = '#e8f2ff';
   ctx.font = 'bold 24px sans-serif';
-  ctx.fillText(`${state.atlas}/96`, 720, 96);
+  ctx.fillText(`${state.atlas}/96`, 720, 106);
   ctx.fillStyle = '#8a93a8';
   ctx.font = 'bold 12px sans-serif';
-  ctx.fillText('RELICS', 810, 66);
+  ctx.fillText('RELICS', 810, 76);
   ctx.fillStyle = '#ffd76a';
   ctx.font = 'bold 24px sans-serif';
-  ctx.fillText(`${state.relics}/40`, 810, 96);
+  ctx.fillText(`${state.relics}/40`, 810, 106);
   ctx.fillStyle = '#8a93a8';
   ctx.font = 'bold 12px sans-serif';
-  ctx.fillText('SCORE', 898, 66);
+  ctx.fillText('SCORE', 898, 76);
   ctx.fillStyle = '#e8f2ff';
   ctx.font = 'bold 24px sans-serif';
-  ctx.fillText(String(state.score), 898, 96);
+  ctx.fillText(String(state.score), 898, 106);
   ctx.fillStyle = '#8a93a8';
   ctx.font = '12px sans-serif';
-  ctx.fillText('data ' + state.data, 720, 122);
-  ctx.fillText('banked ' + state.bankedTotal, 810, 122);
+  ctx.fillText('data ' + state.data, 720, 132);
+  ctx.fillText('banked ' + state.bankedTotal, 810, 132);
 
   // Depth gauge on the left edge while skimming: a vertical thermometer
   // from the rim (0 m) down to the surface (100 m).
@@ -181,7 +183,7 @@ export function drawHud(ctx, world, state, planet) {
     const bx = (VIEW_W - bw) / 2;
     ctx.fillStyle = 'rgba(10,7,24,1.0)';
     ctx.beginPath();
-    ctx.roundRect(bx, 146, bw, 52, 10);
+    ctx.roundRect(bx, 156, bw, 52, 10);
     ctx.fill();
     ctx.strokeStyle = '#ff9a3c';
     ctx.lineWidth = 2;
@@ -189,7 +191,7 @@ export function drawHud(ctx, world, state, planet) {
     ctx.fillStyle = '#ffd76a';
     ctx.font = 'bold 28px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(state.banner, VIEW_W / 2, 181);
+    ctx.fillText(state.banner, VIEW_W / 2, 191);
     ctx.textAlign = 'left';
   }
   if (state.popup && state.time < state.popupUntil) {
@@ -323,6 +325,35 @@ export function chartPlanetAt(world, sx, sy) {
 }
 
 /** Full-screen star chart overlay (M): all 12 planets, sites, the Far Light. */
+/**
+ * Chart label strings, pure (no canvas): the exact text drawChart paints
+ * under each planet. n1: the travel cost rides ON the sites line
+ * (`0/8 sites · Leaf ×1.1 · course ~24 fuel`), so all 11 non-current
+ * planets show their price BEFORE any click — the old third line was
+ * hidden by overlap for 9 of 11 planets and the price only appeared in
+ * the COURSE SET popup AFTER the fuel was deducted. The current planet
+ * shows YOU ARE HERE and no cost (no course to itself). A probe asserts
+ * these strings, and drawChart paints exactly them.
+ */
+export function chartLabels(world, state) {
+  return world.planets.map((p) => {
+    const done = p.sites.filter((s) => s.scanned).length;
+    let line2 = `${done}/8 sites · ${p.gradeName} ×${gradeMultiplier(p.grade).toFixed(1)}`;
+    let line3 = null;
+    if (p.index === state.currentPlanet) {
+      line3 = 'YOU ARE HERE';
+    } else if (state.travelTarget === p.index) {
+      line3 = 'COURSE SET — FLYING THERE';
+    } else if (!isCharted(p.index)) {
+      line3 = 'uncharted';
+    } else {
+      const dist = Math.hypot(p.x - state.ship.x, p.y - state.ship.y);
+      line2 += ` · course ~${travelCostFor(dist)} fuel`;
+    }
+    return { index: p.index, line1: p.name, line2, line3 };
+  });
+}
+
 export function drawChart(ctx, world, state) {
   ctx.fillStyle = 'rgba(8,5,18,0.95)';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
@@ -370,56 +401,37 @@ export function drawChart(ctx, world, state) {
       ctx.setLineDash([]);
     }
   }
+  // Labels from chartLabels (the same strings the probe checks): name,
+  // sites + grade + course cost, status. Each line sits on a dark pill,
+  // so grey text stays readable even when it crosses a bright neighbour
+  // disc — the old shadow halo still let 'uncharted' clip on Frost (n2).
+  const labels = chartLabels(world, state);
   for (const p of world.planets) {
     const pos = chartPlanetPos(world, p);
     const px = pos.x;
     const py = pos.y;
     const r = pos.r;
-    // A soft dark halo under every label keeps grey text readable when
-    // it crosses a bright planet disc (Azure's "0/8" sat on Rust's rim).
-    ctx.save();
-    ctx.shadowColor = 'rgba(8,5,18,0.9)';
-    ctx.shadowBlur = 5;
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 13px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(p.name, px, py + r + 16);
-    ctx.fillStyle = '#8a93a8';
-    ctx.font = '11px sans-serif';
-    const done = p.sites.filter((s) => s.scanned).length;
-    ctx.fillText(`${done}/8 sites · ${p.gradeName} ×${gradeMultiplier(p.grade).toFixed(1)}`, px, py + r + 31);
-    // Travel cost, by distance from the ship — the price of the course.
-    // Skipped only when a planet directly below would sit on the line:
-    // a cost line painted over the next planet's disc reads as clutter.
-    if (p.index === state.currentPlanet) {
-      ctx.fillStyle = '#2ec4b6';
-      ctx.fillText('YOU ARE HERE', px, py + r + 46);
-    } else if (state.travelTarget === p.index) {
-      ctx.fillStyle = '#ffd76a';
-      ctx.fillText('COURSE SET — FLYING THERE', px, py + r + 46);
-    } else if (!isCharted(p.index)) {
-      // Guard only: Tahap 3 charts all 12 worlds, so no real planet
-      // reaches this branch. Kept so an out-of-range target still
-      // refuses cleanly instead of showing a cost for a course that
-      // can never be plotted.
-      if (py + r + 46 < 712) {
-        ctx.fillStyle = '#5a6273';
-        ctx.fillText('uncharted', px, py + r + 46);
-      }
-    } else {
-      const dist = Math.hypot(p.x - state.ship.x, p.y - state.ship.y);
-      let clearBelow = true;
-      for (const q of world.planets) {
-        if (q.index === p.index) continue;
-        const qp = chartPlanetPos(world, q);
-        if (qp.y > py && Math.abs(qp.x - px) < 55 + qp.r && (qp.y - qp.r) - (py + r + 46) < 6) { clearBelow = false; break; }
-      }
-      if (clearBelow && py + r + 46 < 712) {
-        ctx.fillStyle = '#e8f2ff';
-        ctx.fillText(`course ~${travelCostFor(dist)} fuel`, px, py + r + 46);
-      }
+    const lab = labels[p.index];
+    const lines = [
+      { text: lab.line1, font: 'bold 13px sans-serif', color: '#ffffff', y: py + r + 16 },
+      { text: lab.line2, font: '11px sans-serif', color: '#c8d2e0', y: py + r + 31 },
+    ];
+    if (lab.line3) {
+      const color = lab.line3 === 'YOU ARE HERE' ? '#2ec4b6' : lab.line3.startsWith('COURSE SET') ? '#ffd76a' : '#5a6273';
+      lines.push({ text: lab.line3, font: '11px sans-serif', color, y: py + r + 46 });
     }
-    ctx.restore();
+    for (const ln of lines) {
+      if (ln.y > 714) continue;
+      ctx.font = ln.font;
+      ctx.textAlign = 'center';
+      const w = ctx.measureText(ln.text).width;
+      ctx.fillStyle = 'rgba(8,5,18,0.88)';
+      ctx.beginPath();
+      ctx.roundRect(px - w / 2 - 5, ln.y - 11, w + 10, 15, 4);
+      ctx.fill();
+      ctx.fillStyle = ln.color;
+      ctx.fillText(ln.text, px, ln.y);
+    }
   }
   const layout = chartLayout(world);
   ctx.fillStyle = '#ffffff';

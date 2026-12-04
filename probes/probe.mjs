@@ -15,7 +15,7 @@ import {
 } from '../game/src/2-skim.js';
 import { nearestScannableSite, scanSite, atlasCount } from '../game/src/3-scan.js';
 import { stageShot } from '../game/src/7-shots.js';
-import { chartPlanetPos, chartPlanetAt } from '../game/src/5-hud.js';
+import { chartPlanetPos, chartPlanetAt, chartLabels } from '../game/src/5-hud.js';
 import { createInput, readSteering } from '../game/src/6-input.js';
 
 const DT = 1 / 60;
@@ -392,6 +392,28 @@ probe('shots: unknown ?shot=N returns frozen:false with an error, never shot 1 (
   assert.equal(rep4.frozen, false, 'shot 4 must not silently stage shot 1');
   assert.ok(rep4.error && rep4.error.includes('4'), 'no clear error for shot 4');
   console.log(`  measured: shot 9 → frozen:false, error "${rep9.error}"; shot 4 → frozen:false, error "${rep4.error}"`);
+});
+
+probe('chart: all 11 course costs show on the chart before any click (n1)', () => {
+  const world = generateWorld(SEED);
+  const state = createInitialState(world);
+  const labels = chartLabels(world, state);
+  assert.equal(labels.length, 12, 'one label set per planet');
+  let shown = 0;
+  for (const l of labels) {
+    if (l.index === state.currentPlanet) {
+      assert.equal(l.line3, 'YOU ARE HERE', 'current planet must read YOU ARE HERE');
+      assert.ok(!l.line2.includes('course'), 'current planet must not show a course cost to itself');
+      continue;
+    }
+    const p = world.planets[l.index];
+    const dist = Math.hypot(p.x - state.ship.x, p.y - state.ship.y);
+    const want = `course ~${travelCostFor(dist)} fuel`;
+    assert.ok(l.line2.includes(want), `${p.name} label "${l.line2}" is missing "${want}"`);
+    shown += 1;
+  }
+  assert.equal(shown, 11, `only ${shown}/11 costs shown`);
+  console.log('  measured: 11/11 course costs on chart labels before any click (Ember current: YOU ARE HERE, no cost)');
 });
 
 probe('chart: all 12 planets fit on screen and hit-test round-trips', () => {
