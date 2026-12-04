@@ -67,12 +67,15 @@ export function drawHud(ctx, world, state, planet) {
   ctx.fillText('FUEL', 24, 76);
   ctx.fillStyle = '#2ec4b6';
   ctx.font = 'bold 34px sans-serif';
-  ctx.fillText(String(Math.floor(ship.fuel)), 24, 112);
+  const fuelText = String(Math.floor(ship.fuel));
+  ctx.fillText(fuelText, 24, 112);
+  // m6: measure the big number WHILE the font is still 34 px — the old
+  // code measured after switching to 13 px, so "/ 1000" was placed 40 px
+  // too far left and overlapped the number ("362/1000" in the cover).
+  const fuelW = ctx.measureText(fuelText).width;
   ctx.fillStyle = '#e8f2ff';
   ctx.font = '13px sans-serif';
-  // m6: clear space between the big fuel number and "/1000" (or the
-  // Tank-upgraded capacity — the cap shown is the live one).
-  ctx.fillText(`/ ${tankCap}`, 24 + ctx.measureText(String(Math.floor(ship.fuel))).width + 24, 112);
+  ctx.fillText(`/ ${tankCap}`, 24 + fuelW + 16, 112);
   bar(ctx, 24, 120, 276, 10, ship.fuel / tankCap, '#2ec4b6', 'rgba(255,255,255,0.14)');
   if (state.inBand) {
     // M1: the haul at risk is always visible WHILE skimming — rate,

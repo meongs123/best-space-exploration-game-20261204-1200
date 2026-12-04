@@ -244,19 +244,70 @@ function drawBackdrop(ctx, world, cam, time) {
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
 
-  // Nebula blobs (parallax 0.3): big soft colour washes.
+  // Far worlds (M3): two huge, soft, very distant planets on the
+  // backdrop layer (parallax 0.06 — they drift far slower than the
+  // ship, so they read as light-years away, not as game objects).
+  // Render-only and seeded, so they never touch the world hash — but
+  // they fill the empty right side of the frame the QC flagged (~40%
+  // flat dark sky in the cover) with a glowing disc + atmosphere.
+  const farWorlds = [
+    { ax: 0.80, ay: 0.30, r: 150, base: '#7b4bb3', deep: '#2e1747', atmo: '#c58cff' },
+    { ax: 0.14, ay: 0.82, r: 95, base: '#2b6cb0', deep: '#12294d', atmo: '#6ec6ff' },
+  ];
+  for (const fw of farWorlds) {
+    const sx = wrap(fw.ax * VIEW_W - cam.x * 0.06 + fw.r, VIEW_W + fw.r * 2) - fw.r;
+    const sy = wrap(fw.ay * VIEW_H - cam.y * 0.06 + fw.r, VIEW_H + fw.r * 2) - fw.r;
+    const glow = ctx.createRadialGradient(sx, sy, fw.r * 0.4, sx, sy, fw.r * 2.1);
+    glow.addColorStop(0, fw.atmo + '66');
+    glow.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(sx, sy, fw.r * 2.1, 0, Math.PI * 2);
+    ctx.fill();
+    const body = ctx.createRadialGradient(sx - fw.r * 0.3, sy - fw.r * 0.35, fw.r * 0.1, sx, sy, fw.r);
+    body.addColorStop(0, fw.base);
+    body.addColorStop(1, fw.deep);
+    ctx.fillStyle = body;
+    ctx.beginPath();
+    ctx.arc(sx, sy, fw.r, 0, Math.PI * 2);
+    ctx.fill();
+    // Soft terminator on the far side + a bright rim on the lit edge.
+    const night = ctx.createRadialGradient(sx + fw.r * 0.55, sy - fw.r * 0.5, fw.r * 0.2, sx - fw.r * 0.3, sy + fw.r * 0.3, fw.r * 1.3);
+    night.addColorStop(0, 'rgba(8,6,20,0)');
+    night.addColorStop(1, 'rgba(8,6,20,0.55)');
+    ctx.fillStyle = night;
+    ctx.beginPath();
+    ctx.arc(sx, sy, fw.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = fw.atmo;
+    ctx.globalAlpha = 0.5;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(sx, sy, fw.r - 2, -Math.PI * 0.55, Math.PI * 0.28);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  // Nebula blobs (parallax 0.3): big soft colour washes. M3: the
+  // world-gen alpha (0.15–0.26) was invisible on screen, so the wash
+  // is boosted at render time (x2.2, capped 0.85) and each blob is
+  // painted as 3 overlapping ellipses for texture instead of one flat
+  // disc — render-only, the world hash never moves.
   for (const nb of world.nebulae) {
     const sx = nb.x - cam.x * 0.3 + VIEW_W / 2;
     const sy = nb.y - cam.y * 0.3 + VIEW_H / 2;
     if (sx < -nb.r || sx > VIEW_W + nb.r || sy < -nb.r || sy > VIEW_H + nb.r) continue;
-    const grad = ctx.createRadialGradient(sx, sy, 0, sx, sy, nb.r);
-    grad.addColorStop(0, nb.color);
-    grad.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.globalAlpha = nb.a;
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(sx, sy, nb.r, 0, Math.PI * 2);
-    ctx.fill();
+    const a = Math.min(0.85, nb.a * 2.2);
+    for (const [ox, oy, rr, aa] of [[0, 0, 1, 1], [-0.35, 0.2, 0.62, 0.8], [0.3, -0.25, 0.55, 0.7]]) {
+      const grad = ctx.createRadialGradient(sx + ox * nb.r, sy + oy * nb.r, 0, sx + ox * nb.r, sy + oy * nb.r, nb.r * rr);
+      grad.addColorStop(0, nb.color);
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.globalAlpha = a * aa;
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(sx + ox * nb.r, sy + oy * nb.r, nb.r * rr, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
   ctx.globalAlpha = 1;
 
@@ -377,7 +428,10 @@ function drawAtmosphere(ctx, planet, state, cam) {
 function drawDistantPlanet(ctx, p, cam) {
   const sx = p.x - cam.x + VIEW_W / 2;
   const sy = p.y - cam.y + VIEW_H / 2;
-  const r = Math.max(10, p.radius * 0.12);
+  // M3: drawn bigger than before (0.18x, was 0.12x) with a visible
+  // atmosphere ring, so a neighbouring world reads as a world in the
+  // frame instead of a dot.
+  const r = Math.max(14, p.radius * 0.18);
   if (sx < -80 || sx > VIEW_W + 80 || sy < -80 || sy > VIEW_H + 80) return;
   const glow = ctx.createRadialGradient(sx, sy, 0, sx, sy, r * 2.4);
   glow.addColorStop(0, p.atmo + '55');
@@ -393,6 +447,13 @@ function drawDistantPlanet(ctx, p, cam) {
   ctx.beginPath();
   ctx.arc(sx, sy, r, 0, Math.PI * 2);
   ctx.fill();
+  ctx.strokeStyle = p.atmo;
+  ctx.globalAlpha = 0.7;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(sx, sy, r + 2, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
   ctx.fillStyle = 'rgba(232,242,255,0.85)';
   ctx.font = '12px sans-serif';
   ctx.textAlign = 'center';
