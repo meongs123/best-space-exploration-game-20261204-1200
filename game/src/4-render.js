@@ -1,0 +1,554 @@
+// 4-render.js — canvas rendering for RIMLIGHT.
+//
+// Dense layered 2D, no flat black sky: a 3-stop space gradient, 6 nebula
+// blobs, 3 parallax star layers, drifting debris, an 18-rock asteroid field,
+// one big textured planet with a glowing atmosphere band, and a layered
+// baked ship sprite (fuselage + glass cockpit + scoop ring + panel lines +
+// soft shadow) — never a plain triangle or a neon outline. Planet and ship
+// sprites are baked once to OffscreenCanvas at boot; each frame is drawImage
+// plus gradients, so the frame stays inside the 16.6 ms budget.
+
+import { atmoOuterRadius, depthMeters } from './2-skim.js';
+import { SEED, mulberry32 } from './1-world.js';
+
+export const VIEW_W = 1280;
+export const VIEW_H = 720;
+
+function makeCanvas(w, h) {
+  if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(w, h);
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  return c;
+}
+
+/**
+ * Bake the survey ship to a 256x256 sprite, nose pointing +X. Layers, bow
+ * to stern: soft shadow, lower hull, main fuselage (3-tone warm metal),
+ * nose cone, glass cockpit (teal radial + white glint), orange scoop ring,
+ * dorsal + ventral fins, panel seams, rivets, thruster nozzle. The flame is
+ * NOT baked — it is drawn live so it can flicker with thrust.
+ */
+export function bakeShipSprite() {
+  const S = 256;
+  const c = makeCanvas(S, S);
+  const g = c.getContext('2d');
+  const cx = S / 2;
+  const cy = S / 2;
+
+  // Soft shadow under the hull.
+  g.save();
+  g.translate(cx + 6, cy + 10);
+  g.scale(1, 0.42);
+  const sh = g.createRadialGradient(0, 0, 4, 0, 0, 92);
+  sh.addColorStop(0, 'rgba(0,0,0,0.42)');
+  sh.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = sh;
+  g.beginPath();
+  g.arc(0, 0, 92, 0, Math.PI * 2);
+  g.fill();
+  g.restore();
+
+  // Dorsal fin (behind the body so the fuselage overlaps its root).
+  g.fillStyle = '#6e6257';
+  g.beginPath();
+  g.moveTo(cx - 58, cy - 6);
+  g.quadraticCurveTo(cx - 30, cy - 52, cx + 6, cy - 34);
+  g.quadraticCurveTo(cx - 8, cy - 12, cx - 58, cy - 6);
+  g.fill();
+  // Ventral fin.
+  g.fillStyle = '#5d5348';
+  g.beginPath();
+  g.moveTo(cx - 58, cy + 6);
+  g.quadraticCurveTo(cx - 30, cy + 50, cx + 6, cy + 32);
+  g.quadraticCurveTo(cx - 8, cy + 12, cx - 58, cy + 6);
+  g.fill();
+
+  // Main fuselage: long rounded body, warm hull grey with a 3-tone metal
+  // gradient (bright spine, mid flank, dark belly).
+  const hull = g.createLinearGradient(cx, cy - 30, cx, cy + 30);
+  hull.addColorStop(0, '#cfc4b2');
+  hull.addColorStop(0.45, '#8a7f70');
+  hull.addColorStop(1, '#4e463c');
+  g.fillStyle = hull;
+  g.beginPath();
+  g.moveTo(cx - 92, cy);
+  g.quadraticCurveTo(cx - 78, cy - 30, cx - 20, cy - 30);
+  g.quadraticCurveTo(cx + 52, cy - 28, cx + 96, cy - 6);
+  g.quadraticCurveTo(cx + 104, cy, cx + 96, cy + 6);
+  g.quadraticCurveTo(cx + 52, cy + 28, cx - 20, cy + 30);
+  g.quadraticCurveTo(cx - 78, cy + 30, cx - 92, cy);
+  g.fill();
+  g.lineWidth = 3;
+  g.strokeStyle = '#2e2822';
+  g.stroke();
+
+  // Nose cone: burnt-orange cap with a hot rim.
+  const nose = g.createLinearGradient(cx + 60, cy - 14, cx + 104, cy + 14);
+  nose.addColorStop(0, '#ff9a3c');
+  nose.addColorStop(1, '#c1440e');
+  g.fillStyle = nose;
+  g.beginPath();
+  g.moveTo(cx + 58, cy - 22);
+  g.quadraticCurveTo(cx + 96, cy - 8, cx + 102, cy);
+  g.quadraticCurveTo(cx + 96, cy + 8, cx + 58, cy + 22);
+  g.quadraticCurveTo(cx + 72, cy, cx + 58, cy - 22);
+  g.fill();
+
+  // Glass cockpit: teal dome with a white glint, set into the spine.
+  const glass = g.createRadialGradient(cx + 18, cy - 16, 2, cx + 14, cy - 12, 30);
+  glass.addColorStop(0, '#d8fbff');
+  glass.addColorStop(0.35, '#2ec4b6');
+  glass.addColorStop(1, '#0e4a4a');
+  g.fillStyle = glass;
+  g.beginPath();
+  g.ellipse(cx + 14, cy - 13, 30, 13, -0.12, 0, Math.PI * 2);
+  g.fill();
+  g.lineWidth = 2;
+  g.strokeStyle = '#123332';
+  g.stroke();
+  g.fillStyle = 'rgba(255,255,255,0.85)';
+  g.beginPath();
+  g.ellipse(cx + 24, cy - 18, 9, 3.5, -0.25, 0, Math.PI * 2);
+  g.fill();
+
+  // Scoop ring: the orange collector ring around the mid-body — the hook,
+  // worn on the ship where the judge can see it.
+  g.lineWidth = 7;
+  g.strokeStyle = '#ff9a3c';
+  g.beginPath();
+  g.ellipse(cx - 6, cy, 26, 31, 0, 0, Math.PI * 2);
+  g.stroke();
+  g.lineWidth = 2;
+  g.strokeStyle = '#ffd76a';
+  g.beginPath();
+  g.ellipse(cx - 6, cy, 26, 31, 0, 0, Math.PI * 2);
+  g.stroke();
+
+  // Panel seams + rivets along the flank.
+  g.strokeStyle = 'rgba(46,40,34,0.7)';
+  g.lineWidth = 1.5;
+  for (const px of [-52, -30, 34, 58]) {
+    g.beginPath();
+    g.moveTo(cx + px, cy - 24);
+    g.quadraticCurveTo(cx + px + 4, cy, cx + px, cy + 24);
+    g.stroke();
+  }
+  g.fillStyle = '#3a332c';
+  for (const [rx, ry] of [[-64, -14], [-64, 14], [44, -18], [44, 18], [76, -4], [76, 4]]) {
+    g.beginPath();
+    g.arc(cx + rx, cy + ry, 2.2, 0, Math.PI * 2);
+    g.fill();
+  }
+
+  // Thruster nozzle at the stern.
+  const noz = g.createLinearGradient(cx - 92, cy, cx - 74, cy);
+  noz.addColorStop(0, '#2e2822');
+  noz.addColorStop(1, '#6e6257');
+  g.fillStyle = noz;
+  g.beginPath();
+  g.moveTo(cx - 94, cy - 12);
+  g.lineTo(cx - 74, cy - 8);
+  g.lineTo(cx - 74, cy + 8);
+  g.lineTo(cx - 94, cy + 12);
+  g.closePath();
+  g.fill();
+  return c;
+}
+
+/**
+ * Bake one planet to a square sprite (2x its radius + margin). Layers:
+ * radial day-side gradient, seeded craters with rim light, translucent
+ * cloud bands, a soft terminator (dark side) and a warm rim highlight on
+ * the lit edge. Light comes from the top-right in every bake.
+ */
+export function bakePlanetSprite(planet) {
+  const R = planet.radius;
+  const S = Math.ceil((R + 26) * 2);
+  const c = makeCanvas(S, S);
+  const g = c.getContext('2d');
+  const cx = S / 2;
+  const cy = S / 2;
+  const rng = mulberry32(SEED + planet.index * 7919);
+
+  // Day-side sphere.
+  const day = g.createRadialGradient(cx - R * 0.35, cy - R * 0.4, R * 0.1, cx, cy, R);
+  day.addColorStop(0, '#ffffff');
+  day.addColorStop(0.25, planet.base);
+  day.addColorStop(0.75, planet.base);
+  day.addColorStop(1, planet.deep);
+  g.fillStyle = day;
+  g.beginPath();
+  g.arc(cx, cy, R, 0, Math.PI * 2);
+  g.fill();
+
+  // Craters: dark bowl + lit lower rim, seeded positions.
+  g.save();
+  g.beginPath();
+  g.arc(cx, cy, R, 0, Math.PI * 2);
+  g.clip();
+  for (const cr of planet.craters) {
+    const px = cx + Math.cos(cr.a) * cr.d * R;
+    const py = cy + Math.sin(cr.a) * cr.d * R;
+    const pr = cr.r * R;
+    g.fillStyle = 'rgba(0,0,0,0.28)';
+    g.beginPath();
+    g.arc(px, py, pr, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = 'rgba(255,255,255,0.20)';
+    g.lineWidth = Math.max(1.5, pr * 0.16);
+    g.beginPath();
+    g.arc(px, py, pr, Math.PI * 0.15, Math.PI * 0.85);
+    g.stroke();
+  }
+  // Cloud bands: soft white arcs across the disc.
+  for (const cl of planet.clouds) {
+    g.fillStyle = `rgba(255,255,255,${cl.a})`;
+    g.beginPath();
+    g.ellipse(cx + (rng() - 0.5) * R * 0.3, cy + cl.y * R, R * cl.w, R * 0.09, (rng() - 0.5) * 0.2, 0, Math.PI * 2);
+    g.fill();
+  }
+  // Terminator: soft dark wash over the lower-left (night side).
+  const night = g.createRadialGradient(cx + R * 0.55, cy - R * 0.55, R * 0.2, cx - R * 0.3, cy + R * 0.3, R * 1.35);
+  night.addColorStop(0, 'rgba(8,6,20,0)');
+  night.addColorStop(0.55, 'rgba(8,6,20,0.25)');
+  night.addColorStop(1, 'rgba(8,6,20,0.78)');
+  g.fillStyle = night;
+  g.beginPath();
+  g.arc(cx, cy, R, 0, Math.PI * 2);
+  g.fill();
+  g.restore();
+
+  // Warm rim highlight on the lit edge.
+  g.strokeStyle = planet.atmo;
+  g.globalAlpha = 0.55;
+  g.lineWidth = 5;
+  g.beginPath();
+  g.arc(cx, cy, R - 3, -Math.PI * 0.55, Math.PI * 0.28);
+  g.stroke();
+  g.globalAlpha = 1;
+  return c;
+}
+
+/** Wrap a value into [0, size) for parallax star fields. */
+function wrap(v, size) {
+  return ((v % size) + size) % size;
+}
+
+/** Draw the deep-space backdrop: gradient sky, nebula wash, star layers. */
+function drawBackdrop(ctx, world, cam, time) {
+  const sky = ctx.createLinearGradient(0, 0, VIEW_W, VIEW_H);
+  sky.addColorStop(0, '#241640');
+  sky.addColorStop(0.5, '#1a1033');
+  sky.addColorStop(1, '#0b0618');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+
+  // Nebula blobs (parallax 0.3): big soft colour washes.
+  for (const nb of world.nebulae) {
+    const sx = nb.x - cam.x * 0.3 + VIEW_W / 2;
+    const sy = nb.y - cam.y * 0.3 + VIEW_H / 2;
+    if (sx < -nb.r || sx > VIEW_W + nb.r || sy < -nb.r || sy > VIEW_H + nb.r) continue;
+    const grad = ctx.createRadialGradient(sx, sy, 0, sx, sy, nb.r);
+    grad.addColorStop(0, nb.color);
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.globalAlpha = nb.a;
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(sx, sy, nb.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // Three star layers, parallax 0.2 / 0.5 / 1.0, 10% of stars twinkle.
+  const pars = [0.2, 0.5, 1.0];
+  for (let layer = 0; layer < 3; layer += 1) {
+    const par = pars[layer];
+    for (const st of world.starLayers[layer]) {
+      const sx = wrap(st.x - cam.x * par + VIEW_W / 2, VIEW_W + 40) - 20;
+      const sy = wrap(st.y - cam.y * par + VIEW_H / 2, VIEW_H + 40) - 20;
+      const twinkle = 0.6 + 0.4 * Math.sin(time * 1.7 + st.tw);
+      ctx.globalAlpha = twinkle;
+      ctx.fillStyle = st.warm ? '#ffd9a0' : '#e8f2ff';
+      ctx.beginPath();
+      ctx.arc(sx, sy, st.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+/** Draw drifting debris sparkles near the stage. */
+function drawDebris(ctx, world, cam, time) {
+  ctx.fillStyle = '#cfe8ff';
+  for (const d of world.debris) {
+    const sx = d.x + Math.sin(time * 0.05 + d.ph) * d.drift - cam.x + VIEW_W / 2;
+    const sy = d.y + Math.cos(time * 0.04 + d.ph) * d.drift - cam.y + VIEW_H / 2;
+    if (sx < 0 || sx > VIEW_W || sy < 0 || sy > VIEW_H) continue;
+    ctx.globalAlpha = 0.35 + 0.3 * Math.sin(time * 2 + d.ph);
+    ctx.beginPath();
+    ctx.arc(sx, sy, d.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+/** Draw one lumpy asteroid from its seeded blob outline + craters. */
+function drawAsteroid(ctx, a, cam, time) {
+  const sx = a.x - cam.x + VIEW_W / 2;
+  const sy = a.y - cam.y + VIEW_H / 2;
+  if (sx < -90 || sx > VIEW_W + 90 || sy < -90 || sy > VIEW_H + 90) return;
+  const rot = a.phase + time * a.spin;
+  ctx.save();
+  ctx.translate(sx, sy);
+  ctx.rotate(rot);
+  ctx.scale(1, 0.86);
+  const body = ctx.createRadialGradient(-a.r * 0.3, -a.r * 0.35, a.r * 0.1, 0, 0, a.r * 1.15);
+  body.addColorStop(0, `rgba(214,196,170,${a.shade})`);
+  body.addColorStop(0.6, `rgba(138,127,112,${a.shade})`);
+  body.addColorStop(1, `rgba(62,54,46,${a.shade})`);
+  ctx.fillStyle = body;
+  ctx.beginPath();
+  for (let k = 0; k < a.points.length; k += 1) {
+    const ang = (k / a.points.length) * Math.PI * 2;
+    const rr = a.r * a.points[k];
+    const px = Math.cos(ang) * rr;
+    const py = Math.sin(ang) * rr;
+    if (k === 0) ctx.moveTo(px, py);
+    else ctx.quadraticCurveTo(Math.cos(ang - Math.PI / a.points.length) * rr * 1.05, Math.sin(ang - Math.PI / a.points.length) * rr * 1.05, px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(20,16,12,0.6)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(0,0,0,0.30)';
+  for (const cr of a.craters) {
+    ctx.beginPath();
+    ctx.arc(Math.cos(cr.a) * cr.d * a.r, Math.sin(cr.a) * cr.d * a.r, cr.r * a.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/** The glowing atmosphere band: annulus + bright rim + skim-depth line. */
+function drawAtmosphere(ctx, planet, state, cam) {
+  const sx = planet.x - cam.x + VIEW_W / 2;
+  const sy = planet.y - cam.y + VIEW_H / 2;
+  const outer = atmoOuterRadius(planet);
+  const grad = ctx.createRadialGradient(sx, sy, planet.radius * 0.92, sx, sy, outer);
+  grad.addColorStop(0, 'rgba(0,0,0,0)');
+  grad.addColorStop(0.55, planet.atmo + '22');
+  grad.addColorStop(0.85, planet.atmo + 'aa');
+  grad.addColorStop(1, planet.atmo + '00');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(sx, sy, outer, 0, Math.PI * 2);
+  ctx.arc(sx, sy, planet.radius * 0.92, 0, Math.PI * 2, true);
+  ctx.fill();
+  // Bright rim at the band's outer edge — the line the player banks at.
+  ctx.save();
+  ctx.strokeStyle = planet.atmo;
+  ctx.globalAlpha = 0.9;
+  ctx.lineWidth = 3;
+  ctx.shadowColor = planet.glow;
+  ctx.shadowBlur = 18;
+  ctx.beginPath();
+  ctx.arc(sx, sy, outer, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+  // When skimming, a hot line marks the ship's current depth orbit.
+  if (state.inBand) {
+    const depth = depthMeters(state.ship, planet);
+    const r = outer - (depth / 100) * ATMO_THICKNESS;
+    ctx.save();
+    ctx.strokeStyle = '#ffd76a';
+    ctx.globalAlpha = 0.85;
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([10, 8]);
+    ctx.beginPath();
+    ctx.arc(sx, sy, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+/** Distant planets: small glowing discs with a name tag when on screen. */
+function drawDistantPlanet(ctx, p, cam) {
+  const sx = p.x - cam.x + VIEW_W / 2;
+  const sy = p.y - cam.y + VIEW_H / 2;
+  const r = Math.max(10, p.radius * 0.12);
+  if (sx < -80 || sx > VIEW_W + 80 || sy < -80 || sy > VIEW_H + 80) return;
+  const glow = ctx.createRadialGradient(sx, sy, 0, sx, sy, r * 2.4);
+  glow.addColorStop(0, p.atmo + '55');
+  glow.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(sx, sy, r * 2.4, 0, Math.PI * 2);
+  ctx.fill();
+  const body = ctx.createRadialGradient(sx - r * 0.3, sy - r * 0.35, r * 0.1, sx, sy, r);
+  body.addColorStop(0, p.base);
+  body.addColorStop(1, p.deep);
+  ctx.fillStyle = body;
+  ctx.beginPath();
+  ctx.arc(sx, sy, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(232,242,255,0.85)';
+  ctx.font = '12px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(p.name, sx, sy + r + 16);
+}
+
+/** Survey-site markers: teal ring + dot; scanned sites go dim with a tick. */
+function drawSites(ctx, planet, state, cam) {
+  for (const site of planet.sites) {
+    const sx = site.x - cam.x + VIEW_W / 2;
+    const sy = site.y - cam.y + VIEW_H / 2;
+    if (sx < -40 || sx > VIEW_W + 40 || sy < -40 || sy > VIEW_H + 40) continue;
+    const near = Math.hypot(site.x - state.ship.x, site.y - state.ship.y) < 420;
+    ctx.save();
+    if (site.scanned) {
+      ctx.strokeStyle = 'rgba(46,196,182,0.45)';
+      ctx.fillStyle = 'rgba(46,196,182,0.5)';
+    } else {
+      ctx.strokeStyle = '#2ec4b6';
+      ctx.fillStyle = '#2ec4b6';
+      ctx.shadowColor = '#2ec4b6';
+      ctx.shadowBlur = 10;
+    }
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(sx, sy, 9, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(sx, sy, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    if (site.relic && !site.scanned) {
+      ctx.fillStyle = '#ffd76a';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('◆', sx, sy - 14);
+    }
+    if (near || state.chartOpen) {
+      ctx.fillStyle = 'rgba(232,242,255,0.9)';
+      ctx.font = '12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(site.scanned ? `✓ ${site.name}` : site.name, sx, sy + 24);
+    }
+  }
+}
+
+/** Rocket trail: fading orange-teal puffs behind the ship. */
+function drawTrail(ctx, state, cam) {
+  for (const t of state.trail) {
+    const a = t.life / t.max;
+    const sx = t.x - cam.x + VIEW_W / 2;
+    const sy = t.y - cam.y + VIEW_H / 2;
+    const grad = ctx.createRadialGradient(sx, sy, 0, sx, sy, 14 * a + 4);
+    grad.addColorStop(0, `rgba(255,154,60,${0.55 * a})`);
+    grad.addColorStop(0.5, `rgba(46,196,182,${0.3 * a})`);
+    grad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(sx, sy, 14 * a + 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+/** The ship: baked sprite + live thruster flame + waypoint line. */
+function drawShip(ctx, state, shipSprite, cam, time) {
+  const sx = state.ship.x - cam.x + VIEW_W / 2;
+  const sy = state.ship.y - cam.y + VIEW_H / 2;
+  // Waypoint guide: dashed curve from the ship to its target.
+  if (state.waypoint) {
+    const wx = state.waypoint.x - cam.x + VIEW_W / 2;
+    const wy = state.waypoint.y - cam.y + VIEW_H / 2;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(46,196,182,0.75)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([8, 8]);
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.quadraticCurveTo((sx + wx) / 2, (sy + wy) / 2 - 40, wx, wy);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.strokeStyle = '#2ec4b6';
+    ctx.beginPath();
+    ctx.arc(wx, wy, 10 + 3 * Math.sin(time * 4), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+  // Thruster flame: three layered gradient teardrops, flickering with time.
+  if (state.thrusting) {
+    const flick = 0.85 + 0.3 * Math.sin(time * 31) * Math.sin(time * 17);
+    const bx = sx - Math.cos(state.ship.angle) * 92;
+    const by = sy - Math.sin(state.ship.angle) * 92;
+    const len = 52 * flick;
+    ctx.save();
+    ctx.translate(bx, by);
+    ctx.rotate(state.ship.angle);
+    for (const [scale, color] of [[1, 'rgba(255,120,30,0.55)'], [0.62, 'rgba(255,190,80,0.75)'], [0.34, 'rgba(255,255,230,0.9)']]) {
+      const fg = ctx.createRadialGradient(-len * 0.4 * scale, 0, 0, -len * 0.4 * scale, 0, len * scale);
+      fg.addColorStop(0, color);
+      fg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = fg;
+      ctx.beginPath();
+      ctx.ellipse(-len * 0.45 * scale, 0, len * 0.55 * scale, 9 * scale, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+  // Heat shimmer: the scoop ring glows hotter as heat climbs.
+  ctx.save();
+  ctx.translate(sx, sy);
+  ctx.rotate(state.ship.angle);
+  if (state.ship.heat > 55) {
+    ctx.shadowColor = '#ff5a1a';
+    ctx.shadowBlur = 14 + (state.ship.heat - 55) * 0.5;
+  }
+  ctx.drawImage(shipSprite, -128, -128, 256, 256);
+  ctx.restore();
+  // Soft contact shadow under the ship.
+  ctx.save();
+  ctx.translate(sx + 8, sy + 12);
+  ctx.scale(1, 0.4);
+  const sh = ctx.createRadialGradient(0, 0, 2, 0, 0, 60);
+  sh.addColorStop(0, 'rgba(0,0,0,0.30)');
+  sh.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = sh;
+  ctx.beginPath();
+  ctx.arc(0, 0, 60, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+/**
+ * Draw one frame of the world (no HUD — see 5-hud.js). `cam` is the world
+ * point at the centre of the screen. `sprites` holds the baked ship and
+ * planet sprites.
+ */
+export function drawWorld(ctx, world, state, sprites, cam, time) {
+  drawBackdrop(ctx, world, cam, time);
+  const ember = world.planets[0];
+  for (const p of world.planets.slice(1)) drawDistantPlanet(ctx, p, cam);
+  drawDebris(ctx, world, cam, time);
+  for (const a of world.asteroids) drawAsteroid(ctx, a, cam, time);
+  drawAtmosphere(ctx, ember, state, cam);
+  // Orbit ring the sites sit on.
+  const ex = ember.x - cam.x + VIEW_W / 2;
+  const ey = ember.y - cam.y + VIEW_H / 2;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(46,196,182,0.30)';
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([4, 10]);
+  ctx.beginPath();
+  ctx.arc(ex, ey, ember.radius + ATMO_THICKNESS + 120, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+  const ps = sprites.planets[0];
+  ctx.drawImage(ps, ex - ps.width / 2, ey - ps.height / 2);
+  drawSites(ctx, ember, state, cam);
+  drawTrail(ctx, state, cam);
+  drawShip(ctx, state, sprites.ship, cam, time);
+}

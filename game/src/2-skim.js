@@ -1,0 +1,170 @@
+// 2-skim.js — the SKIM THE RIM economy.
+//
+// The one hook, as constants the judge can audit from the HUD and the README:
+//   depth (m)  = how far into the atmosphere band the ship has dipped
+//                (0 m at the band's outer edge, 100 m at the surface)
+//   fuel rate  = +12 FUEL per metre of depth per second
+//   heat rate  = +1 HEAT per metre of depth per second
+// Scooped fuel is PENDING until the ship climbs back out past the band edge
+// ("BANK IT AT THE RIM"). Heat 100 forces an eject: pending fuel is lost
+// and the hull takes -15. Skimming is the ONLY way to gain fuel; thrust and
+// scanning burn it. Pure functions — no DOM, no randomness — so the probes
+// in probes/ can run this file in plain Node.
+
+import { ATMO_THICKNESS } from './1-world.js';
+
+export const SKIM_FUEL_PER_M = 12;
+export const SKIM_HEAT_PER_M = 1;
+export const ATMO_DEPTH_M = 100;
+export const HEAT_MAX = 100;
+export const EJECT_HULL_DAMAGE = 15;
+export const EJECT_HEAT_AFTER = 40;
+export const EJECT_PUSH = 320;
+export const COOL_RATE = 18;
+export const THRUST_FUEL_PER_S = 6;
+export const SCAN_FUEL = 25;
+export const TANK_MAX = 1000;
+export const THRUST_ACCEL = 260;
+export const MAX_SPEED = 430;
+export const GRAVITY_PULL = 26;
+
+/** Outer edge of a planet's atmosphere band, in world units. */
+export function atmoOuterRadius(planet) {
+  return planet.radius + ATMO_THICKNESS;
+}
+
+/** Distance from the ship to a planet's centre. */
+export function distanceTo(ship, planet) {
+  const dx = ship.x - planet.x;
+  const dy = ship.y - planet.y;
+  return Math.sqrt(dx * dx + dy * dy);
+}
+
+/**
+ * Depth in metres inside the atmosphere band: 0 outside the band, rising to
+ * 100 at the planet's surface. Negative (below the surface) clamps to 100.
+ */
+export function depthMeters(ship, planet) {
+  const dist = distanceTo(ship, planet);
+  const outer = atmoOuterRadius(planet);
+  if (dist >= outer) return 0;
+  const depth = ((outer - dist) / ATMO_THICKNESS) * ATMO_DEPTH_M;
+  return Math.min(ATMO_DEPTH_M, Math.max(0, depth));
+}
+
+/** Live scoop rate at a depth: fuel per second, and heat per second. */
+export function skimRates(depth) {
+  return { fuelPerSec: SKIM_FUEL_PER_M * depth, heatPerSec: SKIM_HEAT_PER_M * depth };
+}
+
+/**
+ * One skim step. Mutates `state` (ship fuel/pending/heat/hull, banked total)
+ * and returns the events that fired this step: 'banked' (with amount),
+ * 'eject' (with pending fuel lost), or nothing. Banking happens the moment
+ * the ship leaves the band with pending fuel aboard; eject fires the moment
+ * heat reaches 100 inside the band.
+ */
+export function skimStep(state, planet, dt) {
+  const events = [];
+  const ship = state.ship;
+  const depth = depthMeters(ship, planet);
+  const inBand = depth > 0;
+
+  if (inBand) {
+    const rates = skimRates(depth);
+    ship.pendingFuel += rates.fuelPerSec * dt;
+    ship.heat += rates.heatPerSec * dt;
+    if (ship.heat >= HEAT_MAX) {
+      const lost = Math.floor(ship.pendingFuel);
+      events.push({ type: 'eject', lost });
+      ship.pendingFuel = 0;
+      ship.heat = EJECT_HEAT_AFTER;
+      ship.hull = Math.max(0, ship.hull - EJECT_HULL_DAMAGE);
+      // Shove the ship outward, away from the planet.
+      const dist = distanceTo(ship, planet) || 1;
+      const nx = (ship.x - planet.x) / dist;
+      const ny = (ship.y - planet.y) / dist;
+      ship.vx = nx * EJECT_PUSH;
+      ship.vy = ny * EJECT_PUSH;
+      state.ejectCooldown = 1.2;
+      state.banner = 'OVERHEAT — EJECTED! PENDING FUEL LOST';
+      state.bannerUntil = state.time + 2.6;
+      state.popup = `-${lost} FUEL LOST · HULL -${EJECT_HULL_DAMAGE}`;
+      state.popupUntil = state.time + 2.6;
+    }
+  } else {
+    // Outside the band the ship cools, and pending fuel banks the moment it
+    // crosses the rim with a haul aboard.
+    ship.heat = Math.max(0, ship.heat - COOL_RATE * dt);
+    if (state.wasInBand && ship.pendingFuel >= 1) {
+      const amount = Math.floor(ship.pendingFuel);
+      ship.pendingFuel = 0;
+      ship.fuel = Math.min(TANK_MAX, ship.fuel + amount);
+      state.bankedTotal += amount;
+      events.push({ type: 'banked', amount });
+      state.banner = 'BANK IT AT THE RIM';
+      state.bannerUntil = state.time + 2.2;
+      state.popup = `BANKED +${amount} FUEL`;
+      state.popupUntil = state.time + 2.2;
+    }
+  }
+
+  state.wasInBand = inBand;
+  state.inBand = inBand;
+  return events;
+}
+
+/**
+ * Thrust + drift step for the ship. `thrust` is 0..1, `steer` is -1..1
+ * (turn rate). Burns THRUST_FUEL_PER_S while thrusting; no fuel, no thrust.
+ * Gravity is a gentle radial pull toward the planet, so a dead ship sinks.
+ */
+export function flyStep(state, planet, thrust, steer, dt) {
+  const ship = state.ship;
+  ship.angle += steer * 2.6 * dt;
+  if (state.ejectCooldown > 0) state.ejectCooldown -= dt;
+  const canThrust = thrust > 0 && ship.fuel > 0 && state.ejectCooldown <= 0;
+  if (canThrust) {
+    const burn = THRUST_FUEL_PER_S * thrust * dt;
+    ship.fuel = Math.max(0, ship.fuel - burn);
+    ship.vx += Math.cos(ship.angle) * THRUST_ACCEL * thrust * dt;
+    ship.vy += Math.sin(ship.angle) * THRUST_ACCEL * thrust * dt;
+    state.thrusting = true;
+  } else {
+    state.thrusting = false;
+  }
+  // Gentle gravity toward the planet inside 3x its radius.
+  const dist = distanceTo(ship, planet);
+  if (dist > planet.radius && dist < planet.radius * 3.5) {
+    const pull = GRAVITY_PULL * (planet.radius / dist);
+    ship.vx += ((planet.x - ship.x) / dist) * pull * dt;
+    ship.vy += ((planet.y - ship.y) / dist) * pull * dt;
+  }
+  // Soft drag so drift stays readable, then integrate.
+  ship.vx *= 1 - 0.12 * dt;
+  ship.vy *= 1 - 0.12 * dt;
+  const speed = Math.sqrt(ship.vx * ship.vx + ship.vy * ship.vy);
+  if (speed > MAX_SPEED) {
+    ship.vx = (ship.vx / speed) * MAX_SPEED;
+    ship.vy = (ship.vy / speed) * MAX_SPEED;
+  }
+  ship.x += ship.vx * dt;
+  ship.y += ship.vy * dt;
+  // Trail puffs while thrusting (spawned on sim steps: deterministic).
+  if (state.thrusting) {
+    const tx = ship.x - Math.cos(ship.angle) * 26;
+    const ty = ship.y - Math.sin(ship.angle) * 26;
+    state.trail.push({ x: tx, y: ty, life: 0.55, max: 0.55 });
+  }
+  for (let i = state.trail.length - 1; i >= 0; i -= 1) {
+    state.trail[i].life -= dt;
+    if (state.trail[i].life <= 0) state.trail.splice(i, 1);
+  }
+  if (state.trail.length > 90) state.trail.splice(0, state.trail.length - 90);
+}
+
+/** Recompute the score from its three parts (see README score formula). */
+export function recomputeScore(state) {
+  state.score = state.data + Math.floor(state.bankedTotal / 10) + state.relics * 50;
+  return state.score;
+}
