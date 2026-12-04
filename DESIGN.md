@@ -80,3 +80,37 @@ climbs back out past the rim — BANK IT AT THE RIM. Heat 100 → forced
 eject, pending fuel lost, hull −15. Skimming is the only way to refuel;
 thrust burns 6/s, a scan costs 25. Score = data + banked/10 + relics×50.
 Win: ATLAS COMPLETE (96/96) at the Far Light. Lose: hull 0 or stranded.
+
+## Tahap 2 — travel, grades, the charted rim
+
+- **Grades are a mechanic, not a label.** Skim fuel multiplies by the
+  planet's fuel grade (×1.0–×1.8); heat never changes. Ember's Cinder
+  scoops 312 FUEL/s at 26 m; the Far Light's Dawn scoops 562 at the
+  same depth. That is the reason to spend fuel travelling: a far,
+  high-grade world pays the trip back. The multiplier shows in the HUD
+  ribbon next to the planet name and on every chart label.
+- **Travel costs fuel, by distance.** Plotting a course costs
+  10 + 1 per 200 u, plus a 25-fuel reserve to scan on arrival.
+  Ember → Verdant is 2,832 u, 24 fuel. The waypoint autopilot flies
+  the ship to an approach point outside the destination's atmosphere,
+  brakes on arrival (velocity PD controller), and arrival is logged.
+  Skim, scan, render and HUD all follow the nearest planet, so a new
+  world's 8 sites scan exactly like Ember's.
+- **The charted rim (scope gate).** Tahap 2 charts 3 worlds — Ember,
+  Verdant, Azure. The other nine are drawn on the star chart with
+  their grades, but marked `uncharted`: the chart refuses to plot a
+  course there (banner UNCHARTED — RUST LIES BEYOND THE SURVEY RIM,
+  no fuel spent). The full 12-world atlas, upgrades, and a reachable
+  win are Tahap 3; the gate keeps Tahap 2 honest about that instead
+  of quietly shipping it.
+- **Steering.** The waypoint autopilot brakes (PD seek) and flips-and-
+  burns: when the nose points away from the needed acceleration, it
+  reverse-thrusts at full power (bow flame) instead of coasting
+  through a slow turn. A deep skim that orders an exit reverses out
+  and banks; lingering deep still ejects — the hook's risk/reward,
+  by design.
+- **Chart legibility.** Discs first, labels second (no disc ever
+  covers a neighbour's label); cost lines shown only on a true
+  x-overlap clearance; dark halo under labels; footer hint hidden
+  while the chart is open. Verdant / Azure / Amber costs are hidden
+  by real overlap and shown in the COURSE SET popup on click.

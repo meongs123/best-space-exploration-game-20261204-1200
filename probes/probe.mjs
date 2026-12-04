@@ -6,7 +6,7 @@
 // if any probe fails. Numbers are copied into PROGRESS.md.
 
 import assert from 'node:assert/strict';
-import { generateWorld, createInitialState, SEED } from '../game/src/1-world.js';
+import { generateWorld, createInitialState, SEED, ATMO_THICKNESS } from '../game/src/1-world.js';
 import {
   depthMeters, skimRates, skimStep, flyStep, recomputeScore,
   SKIM_FUEL_PER_M, SKIM_HEAT_PER_M, TANK_MAX, PENDING_MAX,
@@ -466,6 +466,109 @@ probe('steering: flip-and-burn reverses out of a skim without ejecting', () => {
   assert.ok(exited, 'ship never banked after the reversal');
   assert.ok(state.ship.heat < 100, `ship overheated during the reversal: ${state.ship.heat}`);
   console.log(`  measured: reversed out of a depth-30 skim at 200 u/s inward, banked +${state.bankedTotal} fuel, hull 100, heat ${state.ship.heat.toFixed(0)}`);
+});
+
+probe('steering: arriving at a waypoint holds station (dive hover, no drift)', () => {
+  const world = generateWorld(SEED);
+  const state = createInitialState(world);
+  const ember = world.planets[0];
+  const input = createInput();
+  // Ship at the depth-26 hold point with 55 u/s inward velocity — the
+  // state it is in when the waypoint clears on arrival. The tick's
+  // re-set (input null + state set) must keep it station-keeping on
+  // the point instead of coasting deeper into the band: clearing the
+  // state waypoint too let the live exit drift ~10 m deeper and eject.
+  const b = Math.atan2(state.ship.y - ember.y, state.ship.x - ember.x);
+  const hold = { x: ember.x + Math.cos(b) * (ember.radius + 207), y: ember.y + Math.sin(b) * (ember.radius + 207) };
+  state.ship.x = hold.x;
+  state.ship.y = hold.y;
+  state.ship.vx = Math.cos(b) * 55;
+  state.ship.vy = Math.sin(b) * 55;
+  input.waypoint = hold;
+  state.waypoint = hold;
+  // Hold for 2.5 s only: depth 26 m cooks at 26 heat/s, so a longer
+  // hover ejects BY DESIGN (the hook is a timed dip, not a parking
+  // orbit) — the probe checks position-hold, not heat immunity.
+  let maxDepth = 0;
+  for (let i = 0; i < 150; i += 1) {
+    const { thrust, steer } = readSteering(input, state, world);
+    // The tick's re-set, verbatim: input null + state set re-arms it.
+    if (input.waypoint === null && state.waypoint) input.waypoint = state.waypoint;
+    flyStep(state, ember, thrust, steer, DT);
+    skimStep(state, ember, DT);
+    state.time += DT;
+    const d = depthMeters(state.ship, ember);
+    if (d > maxDepth) maxDepth = d;
+    assert.ok(state.ship.hull === 100, `hull took damage while holding: ${state.ship.hull} at step ${i}`);
+  }
+  assert.ok(maxDepth < 38, `hover drifted to depth ${maxDepth.toFixed(1)} m (hold point 26 m)`);
+  const holdDist = Math.hypot(state.ship.x - hold.x, state.ship.y - hold.y);
+  assert.ok(holdDist < 80, `ship drifted ${holdDist.toFixed(0)} u off the hold point`);
+  console.log(`  measured: hover at depth-26 point, max depth ${maxDepth.toFixed(1)} m, drift ${holdDist.toFixed(0)} u, hull 100, heat ${state.ship.heat.toFixed(0)}`);
+});
+
+probe('steering: capped dive — a depth-26 waypoint holds its depth (no overshoot)', () => {
+  const world = generateWorld(SEED);
+  const state = createInitialState(world);
+  const ember = world.planets[0];
+  const input = createInput();
+  // Ship outside the band on the near bearing; waypoint at depth 26 m.
+  // Uncapped, the live trace overshot to depth 77 and ejected on the
+  // way out; the cap must hold the dive near its ordered depth.
+  const b = Math.atan2(state.ship.y - ember.y, state.ship.x - ember.x);
+  state.ship.x = ember.x + Math.cos(b) * (ember.radius + ATMO_THICKNESS + 400);
+  state.ship.y = ember.y + Math.sin(b) * (ember.radius + ATMO_THICKNESS + 400);
+  state.ship.vx = 0;
+  state.ship.vy = 0;
+  input.waypoint = { x: ember.x + Math.cos(b) * (ember.radius + 148), y: ember.y + Math.sin(b) * (ember.radius + 148) };
+  let maxDepth = 0;
+  let arrived = false;
+  for (let i = 0; i < 3600; i += 1) {
+    const { thrust, steer } = readSteering(input, state, world);
+    flyStep(state, ember, thrust, steer, DT);
+    skimStep(state, ember, DT);
+    state.time += DT;
+    const d = depthMeters(state.ship, ember);
+    if (d > maxDepth) maxDepth = d;
+    if (input.waypoint === null) { arrived = true; break; }
+    assert.ok(state.ship.hull === 100, `hull took damage on the capped dive: ${state.ship.hull} at step ${i}`);
+  }
+  assert.ok(arrived, 'waypoint autopilot never arrived at the depth-26 point');
+  assert.ok(maxDepth < 35, `dive overshot to depth ${maxDepth.toFixed(1)} m (ordered 26 m)`);
+  console.log(`  measured: depth-26 waypoint, max depth ${maxDepth.toFixed(1)} m, hull 100, heat ${state.ship.heat.toFixed(0)}`);
+});
+
+probe('steering: waypoint arcs around the band to a far-side site (no chord)', () => {
+  const world = generateWorld(SEED);
+  const state = createInitialState(world);
+  const verdant = world.planets[1];
+  // Ship east of Verdant, outside the band; waypoint at the far-side
+  // site (west) — the straight chord cuts through the planet, and in
+  // live testing that chord ejected the ship twice before the scan.
+  const orbit = verdant.radius + ATMO_THICKNESS + 400;
+  state.ship.x = verdant.x + orbit;
+  state.ship.y = verdant.y;
+  state.ship.vx = 0;
+  state.ship.vy = 0;
+  const site = verdant.sites.reduce((a, s) => (s.x < a.x ? s : a));
+  const input = createInput();
+  input.waypoint = { x: site.x, y: site.y };
+  let minDist = Infinity;
+  let arrived = false;
+  for (let i = 0; i < 7200; i += 1) {
+    const { thrust, steer } = readSteering(input, state, world);
+    flyStep(state, verdant, thrust, steer, DT);
+    skimStep(state, verdant, DT);
+    state.time += DT;
+    const d = Math.hypot(state.ship.x - verdant.x, state.ship.y - verdant.y);
+    if (d < minDist) minDist = d;
+    if (input.waypoint === null) { arrived = true; break; }
+    assert.ok(state.ship.hull === 100, `hull took damage on the arc: ${state.ship.hull} at step ${i}`);
+    assert.ok(state.ship.heat < 100, `ship overheated on the arc: heat ${state.ship.heat} at step ${i}`);
+  }
+  assert.ok(arrived, 'waypoint autopilot never arrived at the far-side site');
+  assert.ok(minDist > verdant.radius + ATMO_THICKNESS, `ship entered the band on the arc (min dist ${minDist.toFixed(0)} < band edge ${verdant.radius + ATMO_THICKNESS})`);
+  console.log(`  measured: east → far-side site ${site.name}, closest approach ${minDist.toFixed(0)} u from centre (band edge ${verdant.radius + ATMO_THICKNESS}), hull 100, heat ${state.ship.heat.toFixed(0)}`);
 });
 
 console.log(failures === 0 ? 'ALL PROBES PASS' : `${failures} PROBE(S) FAILED`);

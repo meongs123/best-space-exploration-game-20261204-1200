@@ -78,6 +78,30 @@ opens the first 3 worlds (Ember, Verdant, Azure); the other 9 worlds
 are on the chart and clickable, but the full 12-world atlas, upgrades,
 and a reachable win land in Tahap 3.
 
+## Tahap 2 status (4 Des 2026, ~21:05–23:30 WIB)
+
+- Travel live: Ember → Verdant (2,832 u, 24 fuel, arrived 5.8 s,
+  hull 100) and Azure; chart plots courses with the cost shown;
+  arrival logged; skim/scan/render/HUD follow the nearest planet.
+- M1: `PENDING n` beside rate/depth while skimming; `BANKED +n`
+  kept 2 s after the bank. M4: bank banner + popup verified live
+  (`BANKED +1148 FUEL`). m1–m6 all fixed (grade multiplier ×1.0–×1.8
+  on fuel only; minimap labels; opaque HUD; shot 4 returns an error;
+  Ember relic comment; FUEL `/1000` spacing).
+- Charted-rim gate: only Ember/Verdant/Azure travelable; the other
+  nine worlds are `uncharted` until Tahap 3 (win + upgrades stay
+  Tahap 3 by design, not by accident).
+- Probes: **24/24 PASS** (`node22 probes/probe.mjs`) — world hash
+  still **51664ad0**.
+- Live play (headless Chromium): 0 console errors, 0.49–0.61 ms/frame.
+- Screenshots: `1-cover-skim.jpg` (89,905 B), `2-chart.jpg`
+  (58,481 B — star chart, 12 planets, real run `?shot=2`),
+  `3-heat.jpg` (89,226 B — depth 57 m, heat 90.6, PENDING 1087,
+  real run `?shot=3`).
+- Known gaps (honest): win still unreachable (atlas caps 24/96),
+  no upgrades, no surface collision, M2/M3 polish pending — all
+  Tahap 3. Do not submit this commit as an entry yet.
+
 ## Tahap 1 status (4 Des 2026, ~19:10–20:15 WIB)
 
 - Hook SKIM THE RIM live as constants: +12 FUEL / +1 HEAT per metre of
@@ -91,16 +115,16 @@ and a reachable win land in Tahap 3.
 - Cover shot: `screenshots/1-cover-skim.jpg` (1280×720, 89,905 bytes) —
   mid-skim at DEPTH 26 m, +312 FUEL/s, from a real staged run
   (`?shot=1`, 601 steps, frozen at depth 26.02 m).
-- Known gap: only 1 screenshot so far (the gate needs 3–4); shots 2–4,
-  12-planet travel, upgrades, and a reachable win land in Tahap 2.
-  Do not submit this commit as an entry yet.
 
 ## Controls
 
 - **W / A / S / D** or **arrow keys**: thrust and steer (thrust burns fuel).
-- **Mouse click**: set a waypoint — the ship steers toward it.
+- **Mouse click**: set a waypoint — the ship steers toward it, braking
+  on arrival; if the nose is turned away it flip-and-burns (reverse
+  thrust) instead of coasting through the turn.
 - **E** (near a site): scan the site (−25 fuel, +data, may find a relic).
-- **M**: toggle the star chart. **R**: restart after win/lose.
+- **M**: toggle the star chart — click a charted planet to plot a
+  course there (fuel cost shown). **R**: restart after win/lose.
 
 ## Determinism
 
@@ -108,7 +132,7 @@ The world is generated from seed **20261204** with a mulberry32 generator; the s
 
 ## Play
 
-Serve `game/` with any static server (`node serve.ts`, then open http://localhost:8080) and play in desktop Chrome. Screenshots live in `screenshots/`; shot scenes are driven by `?shot=N` with `window.__shotReady`. Hand-in check: `mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts` writes `out/dossier.json` (verified 4 Des: 193,789 bytes, two runs byte-identical).
+Serve `game/` with any static server (`node serve.ts`, then open http://localhost:8080) and play in desktop Chrome. Screenshots live in `screenshots/`; shot scenes are driven by `?shot=N` with `window.__shotReady`. Hand-in check: `mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts` writes `out/dossier.json` (verified 4 Des: 417,383 bytes, two runs byte-identical).
 
 ## Files
 

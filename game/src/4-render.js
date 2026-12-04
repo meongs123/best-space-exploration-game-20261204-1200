@@ -462,8 +462,10 @@ function drawTrail(ctx, state, cam) {
 function drawShip(ctx, state, shipSprite, cam, time) {
   const sx = state.ship.x - cam.x + VIEW_W / 2;
   const sy = state.ship.y - cam.y + VIEW_H / 2;
-  // Waypoint guide: dashed curve from the ship to its target.
-  if (state.waypoint) {
+  // Waypoint guide: dashed curve from the ship to its target. Hidden
+  // once arrived (ship within 45 u): the ship station-keeps on the
+  // point, and a ring drawn under it reads as clutter.
+  if (state.waypoint && Math.hypot(state.waypoint.x - state.ship.x, state.waypoint.y - state.ship.y) > 45) {
     const wx = state.waypoint.x - cam.x + VIEW_W / 2;
     const wy = state.waypoint.y - cam.y + VIEW_H / 2;
     ctx.save();

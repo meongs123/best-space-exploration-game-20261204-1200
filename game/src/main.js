@@ -80,14 +80,22 @@ game.step = function stepGame(thrust, steer) {
     }
   }
   // Arrival: the plotted destination is reached when the ship comes
-  // within the planet's outer band + 600 units of its centre.
+  // within the planet's outer band + 600 units of its centre. Only the
+  // TRAVEL waypoint is cleared here: a waypoint the player set after
+  // the course was plotted (a site click on final approach) is a
+  // different object and must survive arrival — the old code cleared
+  // any waypoint, so a site click made in the arrival window vanished
+  // and the ship coasted ballistically through the band instead.
   if (state.travelTarget !== null) {
     const target = world.planets[state.travelTarget];
     const d = Math.hypot(state.ship.x - target.x, state.ship.y - target.y);
     if (d < target.radius + ATMO_THICKNESS + 600) {
       state.travelTarget = null;
-      state.waypoint = null;
-      if (game.input) game.input.waypoint = null;
+      if (state.waypoint === state.travelWaypoint) {
+        state.waypoint = null;
+        if (game.input) game.input.waypoint = null;
+      }
+      state.travelWaypoint = null;
       state.currentPlanet = target.index;
       logDiscovery(state, `Arrived at ${target.name} — ${target.gradeName} fuel ×${gradeMultiplier(target.grade).toFixed(1)}`);
       state.popup = `ARRIVED — ${target.name.toUpperCase()}`;
@@ -179,6 +187,9 @@ function setCourse(index) {
     x: target.x + Math.cos(bearing) * approach,
     y: target.y + Math.sin(bearing) * approach,
   };
+  // Remember which waypoint object is the travel one, so the arrival
+  // handler can clear it without touching a waypoint set later.
+  state.travelWaypoint = state.waypoint;
   if (game.input) game.input.waypoint = state.waypoint;
   const from = world.planets[state.currentPlanet];
   logDiscovery(state, `Course set: ${from.name} → ${target.name} — ${cost} fuel plotted, ${Math.round(dist)} u`);
@@ -223,7 +234,7 @@ function tick() {
       if (site) scanSite(state, planet, site);
     }
     if (input.waypoint === null && state.waypoint) input.waypoint = state.waypoint;
-    const { thrust, steer } = readSteering(input, state);
+    const { thrust, steer } = readSteering(input, state, world);
     game.step(thrust, steer);
     if (input.restartPressed) game.reset();
   }

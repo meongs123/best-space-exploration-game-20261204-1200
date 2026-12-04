@@ -244,6 +244,7 @@ export function createInitialState(world) {
     // and the last banked haul kept readable for 2 s after the bank.
     currentPlanet: 0,
     travelTarget: null,
+    travelWaypoint: null,
     lastBanked: 0,
     lastBankedUntil: 0,
     trail: [],
