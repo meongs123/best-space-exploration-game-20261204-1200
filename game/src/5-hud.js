@@ -219,12 +219,15 @@ export function drawHud(ctx, world, state, planet) {
   // Minimap / star chart, bottom-right: all 12 planets + ship + view box.
   drawMinimap(ctx, world, state);
 
-  // Controls hint, bottom-centre.
-  ctx.fillStyle = 'rgba(232,242,255,0.75)';
-  ctx.font = '12px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('WASD / arrows thrust + steer · click = waypoint · E = scan site · M = star chart · R = restart', VIEW_W / 2, VIEW_H - 8);
-  ctx.textAlign = 'left';
+  // Controls hint, bottom-centre — hidden while the star chart is open,
+  // so it never collides with the chart's bottom planet labels.
+  if (!state.chartOpen) {
+    ctx.fillStyle = 'rgba(232,242,255,0.75)';
+    ctx.font = '12px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('WASD / arrows thrust + steer · click = waypoint · E = scan site · M = star chart · R = restart', VIEW_W / 2, VIEW_H - 8);
+    ctx.textAlign = 'left';
+  }
 }
 
 function drawMinimap(ctx, world, state) {
@@ -289,18 +292,18 @@ export function chartLayout(world) {
     if (p.y < minY) minY = p.y;
     if (p.y > maxY) maxY = p.y;
   }
-  const scale = Math.min(1160 / (maxX - minX), 482 / (maxY - minY));
+  const scale = Math.min(1160 / (maxX - minX), 466 / (maxY - minY));
   return {
     scale,
     cx: VIEW_W / 2 - ((minX + maxX) / 2) * scale,
-    cy: 383 - ((minY + maxY) / 2) * scale,
+    cy: 378 - ((minY + maxY) / 2) * scale,
   };
 }
 
 /** Screen position of a planet on the star chart. */
 export function chartPlanetPos(world, p) {
   const { scale, cx, cy } = chartLayout(world);
-  const r = Math.max(14, p.radius * scale * 2.2);
+  const r = Math.max(12, p.radius * scale * 1.6);
   return { x: cx + p.x * scale, y: cy + p.y * scale, r };
 }
 
@@ -315,7 +318,7 @@ export function chartPlanetAt(world, sx, sy) {
 
 /** Full-screen star chart overlay (M): all 12 planets, sites, the Far Light. */
 export function drawChart(ctx, world, state) {
-  ctx.fillStyle = 'rgba(8,5,18,0.92)';
+  ctx.fillStyle = 'rgba(8,5,18,0.95)';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
   ctx.fillStyle = '#ffd76a';
   ctx.font = 'bold 30px sans-serif';
@@ -324,6 +327,9 @@ export function drawChart(ctx, world, state) {
   ctx.fillStyle = '#e8f2ff';
   ctx.font = '16px sans-serif';
   ctx.fillText(`ATLAS ${state.atlas}/96  ·  RELICS ${state.relics}/40  ·  click a planet to plot a course there (M to close)`, VIEW_W / 2, 88);
+  // Two passes: all discs first, then all labels — so no planet's disc
+  // is ever painted over a neighbour's name or cost line (Azure's
+  // "0/8 sites" was hidden behind Rust's disc in the first capture).
   for (const p of world.planets) {
     const pos = chartPlanetPos(world, p);
     const px = pos.x;
@@ -357,6 +363,17 @@ export function drawChart(ctx, world, state) {
       ctx.stroke();
       ctx.setLineDash([]);
     }
+  }
+  for (const p of world.planets) {
+    const pos = chartPlanetPos(world, p);
+    const px = pos.x;
+    const py = pos.y;
+    const r = pos.r;
+    // A soft dark halo under every label keeps grey text readable when
+    // it crosses a bright planet disc (Azure's "0/8" sat on Rust's rim).
+    ctx.save();
+    ctx.shadowColor = 'rgba(8,5,18,0.9)';
+    ctx.shadowBlur = 5;
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 13px sans-serif';
     ctx.textAlign = 'center';
@@ -366,6 +383,8 @@ export function drawChart(ctx, world, state) {
     const done = p.sites.filter((s) => s.scanned).length;
     ctx.fillText(`${done}/8 sites · ${p.gradeName} ×${gradeMultiplier(p.grade).toFixed(1)}`, px, py + r + 31);
     // Travel cost, by distance from the ship — the price of the course.
+    // Skipped only when a planet directly below would sit on the line:
+    // a cost line painted over the next planet's disc reads as clutter.
     if (p.index === state.currentPlanet) {
       ctx.fillStyle = '#2ec4b6';
       ctx.fillText('YOU ARE HERE', px, py + r + 46);
@@ -373,10 +392,19 @@ export function drawChart(ctx, world, state) {
       ctx.fillStyle = '#ffd76a';
       ctx.fillText('COURSE SET — FLYING THERE', px, py + r + 46);
     } else {
-      ctx.fillStyle = '#e8f2ff';
       const dist = Math.hypot(p.x - state.ship.x, p.y - state.ship.y);
-      ctx.fillText(`course ~${travelCostFor(dist)} fuel`, px, py + r + 46);
+      let clearBelow = true;
+      for (const q of world.planets) {
+        if (q.index === p.index) continue;
+        const qp = chartPlanetPos(world, q);
+        if (qp.y > py && Math.abs(qp.x - px) < 55 + qp.r && (qp.y - qp.r) - (py + r + 46) < 6) { clearBelow = false; break; }
+      }
+      if (clearBelow && py + r + 46 < 712) {
+        ctx.fillStyle = '#e8f2ff';
+        ctx.fillText(`course ~${travelCostFor(dist)} fuel`, px, py + r + 46);
+      }
     }
+    ctx.restore();
   }
   const layout = chartLayout(world);
   ctx.fillStyle = '#ffffff';

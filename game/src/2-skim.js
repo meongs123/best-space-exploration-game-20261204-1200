@@ -167,15 +167,20 @@ export function flyStep(state, planet, thrust, steer, dt) {
   while (ship.angle > Math.PI) ship.angle -= Math.PI * 2;
   while (ship.angle < -Math.PI) ship.angle += Math.PI * 2;
   if (state.ejectCooldown > 0) state.ejectCooldown -= dt;
-  const canThrust = thrust > 0 && ship.fuel > 0 && state.ejectCooldown <= 0;
+  // Thrust may be negative (reverse burn: the waypoint autopilot brakes
+  // a fast inward approach by thrusting against the nose). It burns fuel
+  // by magnitude and applies signed acceleration along the nose.
+  const canThrust = thrust !== 0 && ship.fuel > 0 && state.ejectCooldown <= 0;
   if (canThrust) {
-    const burn = THRUST_FUEL_PER_S * thrust * dt;
+    const burn = THRUST_FUEL_PER_S * Math.abs(thrust) * dt;
     ship.fuel = Math.max(0, ship.fuel - burn);
     ship.vx += Math.cos(ship.angle) * THRUST_ACCEL * thrust * dt;
     ship.vy += Math.sin(ship.angle) * THRUST_ACCEL * thrust * dt;
     state.thrusting = true;
+    state.reverseThrust = thrust < 0;
   } else {
     state.thrusting = false;
+    state.reverseThrust = false;
   }
   // Gentle gravity toward the planet inside 3x its radius.
   const dist = distanceTo(ship, planet);

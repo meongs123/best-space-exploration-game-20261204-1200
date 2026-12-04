@@ -15,6 +15,7 @@ import {
 import { nearestScannableSite, scanSite, atlasCount } from '../game/src/3-scan.js';
 import { stageShot } from '../game/src/7-shots.js';
 import { chartPlanetPos, chartPlanetAt } from '../game/src/5-hud.js';
+import { createInput, readSteering } from '../game/src/6-input.js';
 
 const DT = 1 / 60;
 let failures = 0;
@@ -396,6 +397,67 @@ probe('chart: all 12 planets fit on screen and hit-test round-trips', () => {
   }
   assert.equal(chartPlanetAt(world, 10, 10), -1, 'empty corner must hit no planet');
   console.log('  measured: 12/12 chart positions on-screen (x 60..1220, y 142..624); every planet click hits itself');
+});
+
+probe('steering: waypoint autopilot brakes — no plunge through the band', () => {
+  const world = generateWorld(SEED);
+  const state = createInitialState(world);
+  const ember = world.planets[0];
+  const input = createInput();
+  // Waypoint at depth 30 m on the near bearing — the dive the live
+  // trace plunged through at 400 u/s (3 ejects before the bank).
+  const b = Math.atan2(state.ship.y - ember.y, state.ship.x - ember.x);
+  const r = ember.radius + 280 - (30 / 100) * 280;
+  input.waypoint = { x: ember.x + Math.cos(b) * r, y: ember.y + Math.sin(b) * r };
+  let minDist = Infinity;
+  let arrived = false;
+  for (let i = 0; i < 3600; i += 1) {
+    const { thrust, steer } = readSteering(input, state);
+    flyStep(state, ember, thrust, steer, DT);
+    skimStep(state, ember, DT);
+    state.time += DT;
+    const d = Math.hypot(state.ship.x - ember.x, state.ship.y - ember.y);
+    if (d < minDist) minDist = d;
+    if (input.waypoint === null) { arrived = true; break; }
+    assert.ok(state.ship.hull === 100, `hull took damage on the approach: ${state.ship.hull}`);
+  }
+  assert.ok(arrived, 'waypoint autopilot never arrived');
+  assert.ok(minDist > ember.radius, `ship passed through the planet surface (min dist ${minDist.toFixed(0)} < radius ${ember.radius})`);
+  assert.ok(state.ship.heat < 100, `ship overheated on approach: heat ${state.ship.heat}`);
+  console.log(`  measured: arrived at the depth-30 waypoint, closest approach ${minDist.toFixed(0)} u from centre (surface ${ember.radius}), hull 100, heat ${state.ship.heat.toFixed(0)}`);
+});
+
+probe('steering: flip-and-burn reverses out of a skim without ejecting', () => {
+  const world = generateWorld(SEED);
+  const state = createInitialState(world);
+  const ember = world.planets[0];
+  const input = createInput();
+  // Worst case for the old controller: the ship is deep in the band at
+  // depth 30, nose pointed inward, flying inward at 200 u/s, heat 30 —
+  // and the player clicks open space outside the rim to get out.
+  const b = Math.atan2(state.ship.y - ember.y, state.ship.x - ember.x);
+  const r = ember.radius + 280 - (30 / 100) * 280;
+  state.ship.x = ember.x + Math.cos(b) * r;
+  state.ship.y = ember.y + Math.sin(b) * r;
+  state.ship.angle = b; // nose points at the planet (inward)
+  state.ship.vx = Math.cos(b) * 200;
+  state.ship.vy = Math.sin(b) * 200;
+  state.ship.heat = 30;
+  state.ship.pendingFuel = 200;
+  const out = { x: ember.x + Math.cos(b) * (ember.radius + 900), y: ember.y + Math.sin(b) * (ember.radius + 900) };
+  input.waypoint = out;
+  let exited = false;
+  for (let i = 0; i < 3600; i += 1) {
+    const { thrust, steer } = readSteering(input, state);
+    flyStep(state, ember, thrust, steer, DT);
+    skimStep(state, ember, DT);
+    state.time += DT;
+    if (!state.inBand && state.ship.pendingFuel === 0 && state.bankedTotal > 0) { exited = true; break; }
+    assert.ok(state.ship.hull === 100, `hull took damage during the reversal: ${state.ship.hull} at step ${i}`);
+  }
+  assert.ok(exited, 'ship never banked after the reversal');
+  assert.ok(state.ship.heat < 100, `ship overheated during the reversal: ${state.ship.heat}`);
+  console.log(`  measured: reversed out of a depth-30 skim at 200 u/s inward, banked +${state.bankedTotal} fuel, hull 100, heat ${state.ship.heat.toFixed(0)}`);
 });
 
 console.log(failures === 0 ? 'ALL PROBES PASS' : `${failures} PROBE(S) FAILED`);

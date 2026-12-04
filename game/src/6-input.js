@@ -95,12 +95,28 @@ export function readSteering(input, state) {
       input.waypoint = null;
       return { thrust: 0, steer: 0 };
     }
-    const want = Math.atan2(dy, dx);
+    // Velocity PD seek (same controller as the shot autopilot): the
+    // desired closing speed scales with distance, so the ship brakes
+    // itself instead of overshooting the waypoint at 400 u/s and
+    // plunging through the atmosphere band — or the planet itself.
+    const speed = Math.min(430, dist * 0.9);
+    const dvx = (dx / dist) * speed - state.ship.vx;
+    const dvy = (dy / dist) * speed - state.ship.vy;
+    const need = Math.sqrt(dvx * dvx + dvy * dvy);
+    if (need < 1.5) return { thrust: 0, steer: 0 };
+    const want = Math.atan2(dvy, dvx);
     let diff = want - state.ship.angle;
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
-    const steer = Math.max(-1, Math.min(1, diff * 2.2));
-    const thrust = Math.abs(diff) < 0.9 ? 1 : 0.25;
+    const steer = Math.max(-1, Math.min(1, diff * 2.4));
+    // Flip-and-burn: when the nose points more than ~115° away from the
+    // acceleration the ship needs (e.g. reversing out of a skim), thrust
+    // backwards at full power instead of coasting through a 1.2 s turn —
+    // coasting inward while hot is what cooked the ship in live testing.
+    // Full reverse stops a 160 u/s inward approach in ~0.6 s; half power
+    // took twice as long and left the ship exiting at heat 81.
+    if (Math.abs(diff) > 2.0) return { thrust: -1.0, steer };
+    const thrust = Math.abs(diff) < 1.2 ? Math.min(1, need / 260) : 0;
     return { thrust, steer };
   }
   return { thrust: 0, steer: 0 };

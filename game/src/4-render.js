@@ -482,14 +482,16 @@ function drawShip(ctx, state, shipSprite, cam, time) {
     ctx.restore();
   }
   // Thruster flame: three layered gradient teardrops, flickering with time.
+  // A reverse burn fires from the bow (the ship brakes against its nose).
   if (state.thrusting) {
     const flick = 0.85 + 0.3 * Math.sin(time * 31) * Math.sin(time * 17);
-    const bx = sx - Math.cos(state.ship.angle) * 92;
-    const by = sy - Math.sin(state.ship.angle) * 92;
+    const dir = state.reverseThrust ? 1 : -1;
+    const bx = sx + dir * Math.cos(state.ship.angle) * 92;
+    const by = sy + dir * Math.sin(state.ship.angle) * 92;
     const len = 52 * flick;
     ctx.save();
     ctx.translate(bx, by);
-    ctx.rotate(state.ship.angle);
+    ctx.rotate(state.ship.angle + (state.reverseThrust ? Math.PI : 0));
     for (const [scale, color] of [[1, 'rgba(255,120,30,0.55)'], [0.62, 'rgba(255,190,80,0.75)'], [0.34, 'rgba(255,255,230,0.9)']]) {
       const fg = ctx.createRadialGradient(-len * 0.4 * scale, 0, 0, -len * 0.4 * scale, 0, len * scale);
       fg.addColorStop(0, color);
