@@ -11,6 +11,7 @@ import {
   depthMeters, skimRates, skimStep, flyStep, recomputeScore,
   SKIM_FUEL_PER_M, SKIM_HEAT_PER_M, TANK_MAX, PENDING_MAX,
   nearestPlanet, travelCostFor, gradeMultiplier, isCharted, CHARTED_PLANETS,
+  buyUpgrade, upgradeCost, heatCapacity, tankCapacity, UPGRADE_COSTS,
 } from '../game/src/2-skim.js';
 import { nearestScannableSite, scanSite, atlasCount } from '../game/src/3-scan.js';
 import { stageShot } from '../game/src/7-shots.js';
@@ -476,6 +477,95 @@ probe('collision: ship cannot pass through a planet — bounced at the surface',
   assert.ok(minDist >= ember.radius - 0.01, `ship passed through the surface (min dist ${minDist.toFixed(1)} < radius ${ember.radius})`);
   assert.equal(state.ship.hull, 95, `hull ${state.ship.hull} after the bounce`);
   console.log(`  measured: centre push-out to ${ember.radius} u, hull 100 -> 95, collisions 1; full-thrust approach min dist ${minDist.toFixed(1)} u (>= surface ${ember.radius}), hull 95`);
+});
+
+probe('upgrades: scoop tier raises skim fuel +25%/tier, heat unchanged (B3)', () => {
+  assert.equal(skimRates(26, 1, 0).fuelPerSec, 312);
+  assert.equal(skimRates(26, 1, 1).fuelPerSec, 390);
+  assert.equal(skimRates(26, 1, 2).fuelPerSec, 468);
+  assert.equal(skimRates(26, 1, 3).fuelPerSec, 546);
+  assert.equal(skimRates(26, 1, 3).heatPerSec, 26, 'scoop must never change heat');
+  // Wired, not cosmetic: a real skimStep at tier 3 banks the faster rate.
+  const world = generateWorld(SEED);
+  const state = createInitialState(world);
+  state.upgrades.scoop = 3;
+  const ember = shipAtDepth(world, state, 26);
+  for (let i = 0; i < 60; i += 1) skimStep(state, ember, DT);
+  assert.ok(Math.abs(state.ship.pendingFuel - 546) < 1.5, `tier-3 pending ${state.ship.pendingFuel} (want ~546)`);
+  console.log('  measured: depth 26 m grade 1 → T0 312/s, T1 390/s, T2 468/s, T3 546/s; heat 26/s at every tier; live skimStep T3 pending 546 after 1 s');
+});
+
+probe('upgrades: shield tier raises heat capacity +25/tier — eject moves later (B3)', () => {
+  const world = generateWorld(SEED);
+  const state = createInitialState(world);
+  assert.equal(heatCapacity(state), 100, 'base heat capacity must be 100');
+  state.upgrades.shield = 1;
+  assert.equal(heatCapacity(state), 125, 'shield T1 must raise the cap to 125');
+  state.upgrades.shield = 3;
+  assert.equal(heatCapacity(state), 175, 'shield T3 must raise the cap to 175');
+  // Wired: at heat 110 with Shield T3 the ship is still flying, not ejected.
+  const ember = shipAtDepth(world, state, 100);
+  state.ship.heat = 110;
+  state.ship.pendingFuel = 500;
+  const evs = skimStep(state, ember, DT);
+  assert.ok(!evs.some((e) => e.type === 'eject'), 'eject fired at heat 110 with Shield T3 (cap 175)');
+  assert.equal(state.ship.hull, 100, 'hull took eject damage below the raised cap');
+  console.log('  measured: heat cap T0 100, T1 125, T3 175; no eject at heat 110 with Shield T3, hull 100');
+});
+
+probe('upgrades: tank tier raises fuel capacity +250/tier — banks land higher (B3)', () => {
+  const world = generateWorld(SEED);
+  const state = createInitialState(world);
+  assert.equal(tankCapacity(state), 1000, 'base tank must be 1000');
+  state.upgrades.tank = 2;
+  assert.equal(tankCapacity(state), 1500, 'tank T2 must raise the cap to 1500');
+  state.upgrades.tank = 3;
+  assert.equal(tankCapacity(state), 1750, 'tank T3 must raise the cap to 1750');
+  // Wired: banking 1200 pending with Tank T3 and 900 fuel aboard lands 1750, not 1000.
+  const ember = shipAtDepth(world, state, 26);
+  for (let i = 0; i < 60; i += 1) skimStep(state, ember, DT);
+  state.ship.pendingFuel = 1200;
+  state.ship.fuel = 900;
+  state.ship.x = ember.x + (ember.radius + 500);
+  state.ship.y = ember.y;
+  let banked = null;
+  for (let i = 0; i < 60 && !banked; i += 1) {
+    const evs = skimStep(state, ember, DT);
+    banked = evs.find((e) => e.type === 'banked');
+  }
+  assert.ok(banked, 'no banked event');
+  assert.equal(state.ship.fuel, 1750, `fuel ${state.ship.fuel} after banking 1200 onto 900 with Tank T3 (cap 1750)`);
+  console.log('  measured: tank cap T0 1000, T2 1500, T3 1750; bank 1200 onto 900 → 1750 with Tank T3');
+});
+
+probe('upgrades: buying costs relics, caps at tier 3, cannot overspend (B3)', () => {
+  const world = generateWorld(SEED);
+  const state = createInitialState(world);
+  assert.deepEqual(UPGRADE_COSTS, [2, 4, 6], 'tier costs must be 2/4/6 relics');
+  assert.equal(upgradeCost('scoop', 0), 2);
+  assert.equal(upgradeCost('scoop', 2), 6);
+  assert.equal(upgradeCost('scoop', 3), null, 'tier 3 must have no next cost');
+  // Too poor to buy.
+  state.relics = 1;
+  let res = buyUpgrade(state, 'scoop');
+  assert.equal(res.ok, false, 'bought a tier with 1 relic when it costs 2');
+  assert.equal(state.relics, 1, 'failed buy spent relics');
+  assert.equal(state.upgrades.scoop, 0, 'failed buy raised the tier');
+  // Buy the full track: 2+4+6 = 12 relics, then the 4th buy refuses.
+  state.relics = 12;
+  for (const tier of [1, 2, 3]) {
+    res = buyUpgrade(state, 'scoop');
+    assert.ok(res.ok, `tier ${tier} buy failed: ${res.message}`);
+    assert.equal(state.upgrades.scoop, tier, `tier after buy ${tier}`);
+  }
+  assert.equal(state.relics, 0, 'full track must cost exactly 12 relics');
+  res = buyUpgrade(state, 'scoop');
+  assert.equal(res.ok, false, 'bought a 4th tier');
+  assert.equal(state.relics, 0, 'refused buy spent relics');
+  // Full set across all 3 tracks costs 36 of the 40 relics.
+  const full = UPGRADE_COSTS.reduce((a, b) => a + b, 0) * 3;
+  assert.equal(full, 36, 'full 3x3 set must cost 36 relics');
+  console.log('  measured: costs 2/4/6 per track; full track 12 relics; full 3x3 set 36 relics; poor/maxed buys refuse with relics untouched');
 });
 
 probe('steering: flip-and-burn reverses out of a skim without ejecting', () => {

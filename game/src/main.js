@@ -8,10 +8,10 @@
 // is set after the first render, so a headless capture can wait on it.
 
 import { generateWorld, createInitialState, SEED, ATMO_THICKNESS } from './1-world.js';
-import { flyStep, skimStep, recomputeScore, TANK_MAX, nearestPlanet, travelCostFor, TRAVEL_RESERVE, gradeMultiplier, isCharted, GRAVITY_RANGE_MULT } from './2-skim.js';
+import { flyStep, skimStep, recomputeScore, TANK_MAX, nearestPlanet, travelCostFor, TRAVEL_RESERVE, gradeMultiplier, isCharted, GRAVITY_RANGE_MULT, buyUpgrade } from './2-skim.js';
 import { nearestScannableSite, scanSite, logDiscovery } from './3-scan.js';
 import { drawWorld, bakeShipSprite, bakePlanetSprite, VIEW_W, VIEW_H } from './4-render.js';
-import { drawHud, drawChart, drawTitle, drawEnd, chartPlanetAt } from './5-hud.js';
+import { drawHud, drawChart, drawUpgrades, drawTitle, drawEnd, chartPlanetAt } from './5-hud.js';
 import { attachInput, readSteering, clearPresses, trySetWaypoint } from './6-input.js';
 import { stageShot, STEP } from './7-shots.js';
 
@@ -75,7 +75,7 @@ game.step = function stepGame(thrust, steer) {
       recomputeScore(state);
     }
     if (ev.type === 'eject') {
-      logDiscovery(state, `EJECTED at heat 100 — lost ${ev.lost} pending fuel, hull -15`);
+      logDiscovery(state, `EJECTED at heat ${ev.heatMax ?? 100} — lost ${ev.lost} pending fuel, hull -15`);
       recomputeScore(state);
       // N2: the eject already cleared state.waypoint in skimStep; drop
       // the input copy too, or the autopilot would steer straight back
@@ -153,6 +153,7 @@ function render() {
   } else {
     drawHud(ctx, world, state, planet);
     if (state.chartOpen) drawChart(ctx, world, state);
+    else if (state.upgradesOpen) drawUpgrades(ctx, world, state);
   }
 }
 
@@ -229,7 +230,30 @@ function tick() {
   } else if (state.phase === 'win' || state.phase === 'lose') {
     if (input.restartPressed) game.reset();
   } else {
-    if (input.chartPressed) state.chartOpen = !state.chartOpen;
+    if (input.chartPressed) {
+      state.chartOpen = !state.chartOpen;
+      if (state.chartOpen) state.upgradesOpen = false;
+    }
+    // Upgrades shop (U): a full-screen overlay; buying with keys 1/2/3.
+    // A click on the open upgrades overlay does not drop a waypoint.
+    if (input.upgradesPressed) {
+      state.upgradesOpen = !state.upgradesOpen;
+      if (state.upgradesOpen) state.chartOpen = false;
+      input.clickWorld = null;
+      input.clickScreen = null;
+    }
+    if (state.upgradesOpen && input.buyPressed) {
+      const res = buyUpgrade(state, input.buyPressed);
+      state.banner = res.message;
+      state.bannerUntil = state.time + (res.ok ? 2.2 : 2.6);
+      if (res.ok) {
+        logDiscovery(state, `Upgrade bought: ${res.message}`);
+        state.popup = res.message;
+        state.popupUntil = state.time + 2.2;
+      }
+      input.clickWorld = null;
+    }
+    if (state.upgradesOpen) input.clickWorld = null;
     // A click on the open star chart plots a course — it never also
     // drops a waypoint (the chart covers the whole screen).
     if (state.chartOpen && input.clickScreen) {

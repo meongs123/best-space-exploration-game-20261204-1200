@@ -262,5 +262,9 @@ export function createInitialState(world) {
     // damage the hull, and the running count of grazes.
     collisionCooldown: 0,
     collisions: 0,
+    // Tahap 3 — upgrades (B3): tiers 0-3 per track, bought with relics.
+    upgrades: { scoop: 0, shield: 0, tank: 0 },
+    // Tahap 3 — upgrades overlay (U): the shop screen.
+    upgradesOpen: false,
   };
 }

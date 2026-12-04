@@ -7,7 +7,7 @@
 // star-chart minimap. Canvas 2D only, no DOM.
 
 import { VIEW_W, VIEW_H } from './4-render.js';
-import { depthMeters, skimRates, gradeMultiplier, travelCostFor, isCharted, TANK_MAX, HEAT_MAX } from './2-skim.js';
+import { depthMeters, skimRates, gradeMultiplier, travelCostFor, isCharted, TANK_MAX, HEAT_MAX, heatCapacity, tankCapacity, UPGRADE_NAMES, UPGRADE_COSTS, UPGRADE_MAX_TIER, upgradeCost } from './2-skim.js';
 import { SEED } from './1-world.js';
 
 const TITLE = 'RIMLIGHT: skim the rim — dip deeper, scoop more fuel, pay in heat, bank it at the Far Light — 12 worlds, 96 survey sites, 8 fuel grades, 40 relics';
@@ -39,8 +39,10 @@ function bar(ctx, x, y, w, h, frac, fill, empty) {
 export function drawHud(ctx, world, state, planet) {
   const ship = state.ship;
   const depth = depthMeters(ship, planet);
-  const rates = skimRates(depth, planet.grade);
+  const rates = skimRates(depth, planet.grade, state.upgrades?.scoop ?? 0);
   const mult = gradeMultiplier(planet.grade);
+  const tankCap = tankCapacity(state);
+  const heatCap = heatCapacity(state);
 
   // Title ribbon (wraps to two lines at this width). Opaque (m3).
   ctx.fillStyle = 'rgba(10,7,24,1.0)';
@@ -52,7 +54,8 @@ export function drawHud(ctx, world, state, planet) {
   ctx.fillStyle = '#e8f2ff';
   ctx.font = '13px sans-serif';
   ctx.textAlign = 'right';
-  ctx.fillText(`SEED ${SEED}  ·  ${planet.name} · ${planet.gradeName} fuel (grade ${planet.grade} ×${mult.toFixed(1)})`, VIEW_W - 14, 22);
+  const up = state.upgrades ?? { scoop: 0, shield: 0, tank: 0 };
+  ctx.fillText(`SEED ${SEED}  ·  ${planet.name} · ${planet.gradeName} fuel (grade ${planet.grade} ×${mult.toFixed(1)})  ·  SCOOP T${up.scoop} · SHIELD T${up.shield} · TANK T${up.tank}`, VIEW_W - 14, 22);
 
   // FUEL panel — the big number, with the live scoop rate beside it.
   panel(ctx, 12, 46, 300, 86);
@@ -65,9 +68,10 @@ export function drawHud(ctx, world, state, planet) {
   ctx.fillText(String(Math.floor(ship.fuel)), 24, 102);
   ctx.fillStyle = '#e8f2ff';
   ctx.font = '13px sans-serif';
-  // m6: clear space between the big fuel number and "/1000".
-  ctx.fillText(`/ ${TANK_MAX}`, 24 + ctx.measureText(String(Math.floor(ship.fuel))).width + 24, 102);
-  bar(ctx, 24, 110, 276, 10, ship.fuel / TANK_MAX, '#2ec4b6', 'rgba(255,255,255,0.14)');
+  // m6: clear space between the big fuel number and "/1000" (or the
+  // Tank-upgraded capacity — the cap shown is the live one).
+  ctx.fillText(`/ ${tankCap}`, 24 + ctx.measureText(String(Math.floor(ship.fuel))).width + 24, 102);
+  bar(ctx, 24, 110, 276, 10, ship.fuel / tankCap, '#2ec4b6', 'rgba(255,255,255,0.14)');
   if (state.inBand) {
     // M1: the haul at risk is always visible WHILE skimming — rate,
     // pending, depth, three lines on the right of the FUEL panel.
@@ -93,19 +97,21 @@ export function drawHud(ctx, world, state, planet) {
     ctx.textAlign = 'left';
   }
 
-  // HEAT panel.
+  // HEAT panel. Thresholds are fractions of the live capacity, so a
+  // Shield upgrade moves the red line with the eject threshold.
   panel(ctx, 324, 46, 210, 86);
   ctx.fillStyle = '#8a93a8';
   ctx.font = 'bold 12px sans-serif';
-  ctx.fillText('HEAT', 336, 66);
-  const heatColor = ship.heat >= 85 ? '#ff3b30' : ship.heat >= 55 ? '#ffb52e' : '#ff9a3c';
+  ctx.fillText(heatCap > HEAT_MAX ? `HEAT (cap ${heatCap})` : 'HEAT', 336, 66);
+  const heatFrac = ship.heat / heatCap;
+  const heatColor = heatFrac >= 0.85 ? '#ff3b30' : heatFrac >= 0.55 ? '#ffb52e' : '#ff9a3c';
   ctx.fillStyle = heatColor;
   ctx.font = 'bold 30px sans-serif';
   ctx.fillText(`${Math.floor(ship.heat)}°`, 336, 100);
-  bar(ctx, 336, 110, 186, 10, ship.heat / HEAT_MAX, heatColor, 'rgba(255,255,255,0.14)');
+  bar(ctx, 336, 110, 186, 10, heatFrac, heatColor, 'rgba(255,255,255,0.14)');
   ctx.fillStyle = '#e8f2ff';
   ctx.font = '12px sans-serif';
-  ctx.fillText(ship.heat >= 85 ? 'OVERHEAT!' : ship.heat >= 55 ? 'HOT — BANK SOON' : 'cool', 420, 96);
+  ctx.fillText(heatFrac >= 0.85 ? 'OVERHEAT!' : heatFrac >= 0.55 ? 'HOT — BANK SOON' : 'cool', 420, 96);
 
   // HULL panel.
   panel(ctx, 546, 46, 150, 86);
@@ -225,7 +231,7 @@ export function drawHud(ctx, world, state, planet) {
     ctx.fillStyle = 'rgba(232,242,255,0.75)';
     ctx.font = '12px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('WASD / arrows thrust + steer · click = waypoint · E = scan site · M = star chart · R = restart', VIEW_W / 2, VIEW_H - 8);
+    ctx.fillText('WASD / arrows thrust + steer · click = waypoint · E = scan site · M = star chart · U = upgrades · R = restart', VIEW_W / 2, VIEW_H - 8);
     ctx.textAlign = 'left';
   }
 }
@@ -326,7 +332,7 @@ export function drawChart(ctx, world, state) {
   ctx.fillText('STAR CHART — THE ATLAS', VIEW_W / 2, 60);
   ctx.fillStyle = '#e8f2ff';
   ctx.font = '16px sans-serif';
-  ctx.fillText(`ATLAS ${state.atlas}/96  ·  RELICS ${state.relics}/40  ·  click a planet to plot a course there (M to close)`, VIEW_W / 2, 88);
+  ctx.fillText(`ATLAS ${state.atlas}/96  ·  RELICS ${state.relics}/40  ·  click a planet to plot a course there (M to close, U for upgrades)`, VIEW_W / 2, 88);
   // Two passes: all discs first, then all labels — so no planet's disc
   // is ever painted over a neighbour's name or cost line (Azure's
   // "0/8 sites" was hidden behind Rust's disc in the first capture).
@@ -423,6 +429,67 @@ export function drawChart(ctx, world, state) {
   ctx.textAlign = 'left';
 }
 
+/** Upgrades shop overlay (U, B3): 3 tracks x 3 tiers, bought with relics.
+ * Keys 1/2/3 buy; the cost of the next tier is written on each row, so
+ * the player always knows the price before spending. */
+export function drawUpgrades(ctx, world, state) {
+  ctx.fillStyle = 'rgba(8,5,18,0.95)';
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  ctx.fillStyle = '#ffd76a';
+  ctx.font = 'bold 30px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(`UPGRADES — RELICS ${state.relics}/40`, VIEW_W / 2, 60);
+  ctx.fillStyle = '#e8f2ff';
+  ctx.font = '16px sans-serif';
+  ctx.fillText('Relics buy power. Spending a relic removes its 50 score points — power now vs score later. Press 1 / 2 / 3 to buy, U to close.', VIEW_W / 2, 88);
+  const tracks = [
+    { key: 'scoop', num: '1', desc: 'Skim fuel rate +25% per tier — more fuel per metre, same heat.',
+      effect: (t) => `skim ×${(1 + 0.25 * t).toFixed(2)}` },
+    { key: 'shield', num: '2', desc: 'Heat capacity +25 per tier — dive deeper before the eject.',
+      effect: (t) => `heat cap ${HEAT_MAX + 25 * t}` },
+    { key: 'tank', num: '3', desc: 'Fuel tank capacity +250 per tier — bigger banks land.',
+      effect: (t) => `tank ${TANK_MAX + 250 * t}` },
+  ];
+  tracks.forEach((tr, i) => {
+    const tier = state.upgrades?.[tr.key] ?? 0;
+    const y = 140 + i * 150;
+    panel(ctx, 140, y, 1000, 130);
+    ctx.fillStyle = '#ffd76a';
+    ctx.font = 'bold 30px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(`[${tr.num}]`, 168, y + 58);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 26px sans-serif';
+    ctx.fillText(UPGRADE_NAMES[tr.key], 240, y + 50);
+    ctx.fillStyle = '#ffd76a';
+    ctx.font = 'bold 20px sans-serif';
+    ctx.fillText('●'.repeat(tier) + '○'.repeat(UPGRADE_MAX_TIER - tier), 240, y + 84);
+    ctx.fillStyle = '#e8f2ff';
+    ctx.font = '16px sans-serif';
+    ctx.fillText(tr.desc, 240, y + 112);
+    ctx.fillStyle = '#2ec4b6';
+    ctx.font = 'bold 18px sans-serif';
+    ctx.fillText(`now: ${tr.effect(tier)}`, 640, y + 50);
+    const cost = upgradeCost(tr.key, tier);
+    if (cost === null) {
+      ctx.fillStyle = '#2ec4b6';
+      ctx.fillText('MAXED', 640, y + 84);
+    } else {
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '16px sans-serif';
+      ctx.fillText(`next: ${tr.effect(tier + 1)}`, 640, y + 84);
+      ctx.fillStyle = state.relics >= cost ? '#ffd76a' : '#ff5a4a';
+      ctx.font = 'bold 20px sans-serif';
+      ctx.fillText(state.relics >= cost ? `COST ${cost} RELICS — press ${tr.num}` : `COST ${cost} RELICS — NEED ${cost - state.relics} MORE`, 640, y + 112);
+    }
+  });
+  ctx.fillStyle = '#8a93a8';
+  ctx.font = '15px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('Relics come from ◆ sites — fly to one and press E to scan. U / M to close.', VIEW_W / 2, 620);
+  ctx.textAlign = 'left';
+}
+
 /** Title screen: the full title, the hook in one line, controls, seed. */
 export function drawTitle(ctx) {
   ctx.fillStyle = 'rgba(8,5,18,0.82)';
@@ -468,6 +535,10 @@ export function drawEnd(ctx, state) {
   ctx.fillText(won ? '96/96 sites surveyed — the Far Light is reached. Grade S.' : state.endReason, VIEW_W / 2, 268);
   ctx.font = '20px sans-serif';
   ctx.fillText(`SCORE ${state.score}  ·  DATA ${state.data}  ·  BANKED ${state.bankedTotal} FUEL  ·  RELICS ${state.relics}/40  ·  TIME ${state.time.toFixed(0)}s`, VIEW_W / 2, 330);
+  const up = state.upgrades ?? { scoop: 0, shield: 0, tank: 0 };
+  ctx.font = '18px sans-serif';
+  ctx.fillStyle = '#2ec4b6';
+  ctx.fillText(`UPGRADES — SCOOP T${up.scoop} · SHIELD T${up.shield} · TANK T${up.tank}  ·  SITES ${state.atlas}/96`, VIEW_W / 2, 366);
   ctx.fillStyle = '#ffd76a';
   ctx.font = 'bold 22px sans-serif';
   ctx.fillText('Press R to fly again', VIEW_W / 2, 410);

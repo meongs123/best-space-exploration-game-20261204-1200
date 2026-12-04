@@ -110,9 +110,64 @@ export function depthMeters(ship, planet) {
   return Math.min(ATMO_DEPTH_M, Math.max(0, depth));
 }
 
-/** Live scoop rate at a depth: fuel per second, and heat per second. */
-export function skimRates(depth, grade = 1) {
-  return { fuelPerSec: SKIM_FUEL_PER_M * depth * gradeMultiplier(grade), heatPerSec: SKIM_HEAT_PER_M * depth };
+/** Live scoop rate at a depth: fuel per second, and heat per second.
+ * `scoopTier` (0-3, bought with relics) adds +25% fuel per tier; heat
+ * never changes — a better scoop is strictly more fuel per unit of heat. */
+export function skimRates(depth, grade = 1, scoopTier = 0) {
+  return { fuelPerSec: SKIM_FUEL_PER_M * depth * gradeMultiplier(grade) * (1 + 0.25 * scoopTier), heatPerSec: SKIM_HEAT_PER_M * depth };
+}
+
+/**
+ * Upgrades (B3, Tahap 3): 3 tracks x 3 tiers, bought with relics.
+ *   Scoop  — skim fuel rate +25% per tier (wired into skimRates above).
+ *   Shield — heat capacity +25 per tier (the eject threshold moves up).
+ *   Tank   — fuel tank capacity +250 per tier (banks can land higher).
+ * Tier costs in relics: 2 / 4 / 6 — a full set is 36 of the 40 relics,
+ * so maxing everything means surveying nearly the whole atlas. Spending
+ * a relic removes its 50 score points (score counts relics HELD), so
+ * power now trades against score later — a real choice, not free power.
+ */
+export const UPGRADE_TRACKS = ['scoop', 'shield', 'tank'];
+export const UPGRADE_NAMES = { scoop: 'Scoop', shield: 'Shield', tank: 'Tank' };
+export const UPGRADE_COSTS = [2, 4, 6];
+export const UPGRADE_MAX_TIER = 3;
+
+/** Relic cost of the NEXT tier on `track` (null when already maxed). */
+export function upgradeCost(track, tier) {
+  if (!UPGRADE_TRACKS.includes(track)) return null;
+  if (tier >= UPGRADE_MAX_TIER) return null;
+  return UPGRADE_COSTS[tier];
+}
+
+/** Heat capacity: 100 base + 25 per Shield tier. */
+export function heatCapacity(state) {
+  return HEAT_MAX + 25 * (state.upgrades?.shield ?? 0);
+}
+
+/** Fuel tank capacity: 1000 base + 250 per Tank tier. */
+export function tankCapacity(state) {
+  return TANK_MAX + 250 * (state.upgrades?.tank ?? 0);
+}
+
+/**
+ * Buy the next tier of `track` with relics. Returns { ok, message }.
+ * Pure state mutation (no DOM): the caller logs the message. Fails
+ * when the track is maxed or the ship cannot afford the tier.
+ */
+export function buyUpgrade(state, track) {
+  if (!UPGRADE_TRACKS.includes(track)) return { ok: false, message: `No upgrade track "${track}"` };
+  const tier = state.upgrades?.[track] ?? 0;
+  const cost = upgradeCost(track, tier);
+  if (cost === null) return { ok: false, message: `${UPGRADE_NAMES[track]} already at tier ${UPGRADE_MAX_TIER} (MAX)` };
+  if (state.relics < cost) {
+    return { ok: false, message: `NEED ${cost} RELICS FOR ${UPGRADE_NAMES[track]} TIER ${tier + 1} — SCAN SITES WITH ◆` };
+  }
+  state.relics -= cost;
+  state.upgrades[track] = tier + 1;
+  const effect = track === 'scoop' ? `scoop +25% (now ×${(1 + 0.25 * (tier + 1)).toFixed(2)})`
+    : track === 'shield' ? `heat capacity ${HEAT_MAX + 25 * (tier + 1)}`
+    : `tank capacity ${TANK_MAX + 250 * (tier + 1)}`;
+  return { ok: true, message: `${UPGRADE_NAMES[track]} TIER ${tier + 1} — ${effect}` };
 }
 
 /**
@@ -129,12 +184,12 @@ export function skimStep(state, planet, dt) {
   const inBand = depth > 0;
 
   if (inBand) {
-    const rates = skimRates(depth, planet.grade);
+    const rates = skimRates(depth, planet.grade, state.upgrades?.scoop ?? 0);
     ship.pendingFuel = Math.min(PENDING_MAX, ship.pendingFuel + rates.fuelPerSec * dt);
     ship.heat += rates.heatPerSec * dt;
-    if (ship.heat >= HEAT_MAX) {
+    if (ship.heat >= heatCapacity(state)) {
       const lost = Math.floor(ship.pendingFuel);
-      events.push({ type: 'eject', lost });
+      events.push({ type: 'eject', lost, heatMax: heatCapacity(state) });
       ship.pendingFuel = 0;
       ship.heat = EJECT_HEAT_AFTER;
       ship.hull = Math.max(0, ship.hull - EJECT_HULL_DAMAGE);
@@ -163,7 +218,7 @@ export function skimStep(state, planet, dt) {
     if (state.wasInBand && ship.pendingFuel >= 1) {
       const amount = Math.floor(ship.pendingFuel);
       ship.pendingFuel = 0;
-      ship.fuel = Math.min(TANK_MAX, ship.fuel + amount);
+      ship.fuel = Math.min(tankCapacity(state), ship.fuel + amount);
       state.bankedTotal += amount;
       events.push({ type: 'banked', amount });
       state.banner = 'BANK IT AT THE RIM';

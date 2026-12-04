@@ -65,6 +65,8 @@ export function createInput() {
     waypoint: null,
     scanPressed: false,
     chartPressed: false,
+    upgradesPressed: false,
+    buyPressed: null,
     launchPressed: false,
     restartPressed: false,
     clearWaypointPressed: false,
@@ -99,6 +101,10 @@ export function attachInput(canvas, toWorld) {
     }
     if (event.code === 'KeyE' && !event.repeat) input.scanPressed = true;
     if (event.code === 'KeyM' && !event.repeat) input.chartPressed = true;
+    if (event.code === 'KeyU' && !event.repeat) input.upgradesPressed = true;
+    if (event.code === 'Digit1' && !event.repeat) input.buyPressed = 'scoop';
+    if (event.code === 'Digit2' && !event.repeat) input.buyPressed = 'shield';
+    if (event.code === 'Digit3' && !event.repeat) input.buyPressed = 'tank';
     if (event.code === 'Enter' && !event.repeat) input.launchPressed = true;
     if (event.code === 'KeyR' && !event.repeat) input.restartPressed = true;
     if (event.code === 'Escape' && !event.repeat) input.clearWaypointPressed = true;
@@ -320,6 +326,8 @@ export function readSteering(input, state, world) {
 export function clearPresses(input) {
   input.scanPressed = false;
   input.chartPressed = false;
+  input.upgradesPressed = false;
+  input.buyPressed = null;
   input.launchPressed = false;
   input.restartPressed = false;
   input.clearWaypointPressed = false;
