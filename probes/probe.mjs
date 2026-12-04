@@ -420,7 +420,7 @@ probe('mission: full playthrough wins — ATLAS COMPLETE 96/96 at the Far Light'
   assert.equal(game.state.atlas, 96, `atlas ${game.state.atlas}/96 after the mission`);
   assert.equal(game.state.currentPlanet, 11, `win must end at the Far Light (planet ${game.state.currentPlanet})`);
   assert.equal(game.state.grade, 'S', `grade ${game.state.grade} on the win screen`);
-  assert.ok(game.state.hull > 0, `hull ${game.state.hull} — the ship died on the way`);
+  assert.ok(game.state.ship.hull > 0, `hull ${game.state.ship.hull} — the ship died on the way`);
   // Relics: held + spent on upgrades must account for all 40 (every
   // site scanned finds its relic; the driver buys tiers as it goes).
   let spent = 0;
