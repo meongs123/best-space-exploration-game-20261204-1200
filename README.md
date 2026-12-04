@@ -32,10 +32,11 @@ SCORE = survey data + floor(total banked fuel / 10) + relics x 50
 | Survey sites | 96 (12 x 8 per planet) |
 | Fuel grades | 8 (one per planet pair, see table below) |
 | Relics | 40 |
-| Skim rate | +12 FUEL per metre of depth per second |
-| Heat rate | +1 HEAT per metre of depth per second |
+| Skim rate | +12 FUEL per metre of depth per second × fuel-grade multiplier (1.0–1.8, see table) |
+| Heat rate | +1 HEAT per metre of depth per second (same at every grade) |
 | Overheat | HEAT 100 → forced eject, pending fuel lost, HULL −15 |
-| Thrust cost | 6 FUEL / second while thrusting |
+| Thrust cost | 6 FUEL / second while thrusting (forward or reverse burn) |
+| Travel cost | Plotting a course costs 10 + 1 per 200 u of distance, plus a 25-fuel reserve to scan on arrival |
 | Scan cost | 25 FUEL per site scan |
 | Starting fuel | 400 / 1000 tank |
 | Starting hull | 100 |
@@ -43,22 +44,39 @@ SCORE = survey data + floor(total banked fuel / 10) + relics x 50
 
 ## Planets and fuel grades
 
-| # | Planet | Fuel grade | Sites |
-|---|---|---|---|
-| 1 | Ember | Cinder (grade 1) | 8 |
-| 2 | Verdant | Leaf (grade 2) | 8 |
-| 3 | Azure | Tide (grade 3) | 8 |
-| 4 | Rust | Ochre (grade 4) | 8 |
-| 5 | Violet | Bloom (grade 5) | 8 |
-| 6 | Frost | Glint (grade 6) | 8 |
-| 7 | Amber | Honey (grade 7) | 8 |
-| 8 | Obsidian | Coal (grade 8) | 8 |
-| 9 | Coral | Reef (grade 1) | 8 |
-| 10 | Jade | Moss (grade 2) | 8 |
-| 11 | Ivory | Pearl (grade 3) | 8 |
-| 12 | Far Light | Dawn (grade 8) | 8 |
+A higher grade scoops faster per metre of depth — same heat. That is the
+reason to burn fuel travelling to a far, high-grade world: Ember's grade-1
+Cinder scoops 312 FUEL/s at 26 m; the Far Light's grade-8 Dawn scoops
+562 FUEL/s at the same depth. The multiplier shows in the HUD ribbon
+next to the planet name.
 
-Tahap 1 ships planet 1 (Ember) playable with the full skim/bank/heat loop; the full 12-planet atlas lands in Tahap 2.
+| # | Planet | Fuel grade | Skim × | Sites |
+|---|---|---|---|---|
+| 1 | Ember | Cinder (grade 1) | ×1.0 | 8 |
+| 2 | Verdant | Leaf (grade 2) | ×1.1 | 8 |
+| 3 | Azure | Tide (grade 3) | ×1.2 | 8 |
+| 4 | Rust | Ochre (grade 4) | ×1.3 | 8 |
+| 5 | Violet | Bloom (grade 5) | ×1.4 | 8 |
+| 6 | Frost | Glint (grade 6) | ×1.5 | 8 |
+| 7 | Amber | Honey (grade 7) | ×1.6 | 8 |
+| 8 | Obsidian | Coal (grade 8) | ×1.8 | 8 |
+| 9 | Coral | Reef (grade 1) | ×1.0 | 8 |
+| 10 | Jade | Moss (grade 2) | ×1.1 | 8 |
+| 11 | Ivory | Pearl (grade 3) | ×1.2 | 8 |
+| 12 | Far Light | Dawn (grade 8) | ×1.8 | 8 |
+
+## Travel (Tahap 2)
+
+Open the star chart (**M**), click a planet: the chart shows the course
+cost in fuel next to every world. Plotting the course deducts the cost
+(10 + 1 per 200 u; Ember → Verdant is 2,832 u, 24 fuel) and the waypoint
+autopilot flies the ship to an approach point outside the destination's
+atmosphere. Arrival is logged ("Arrived at Verdant — Leaf fuel ×1.1")
+and the whole game — skim, scan, render, HUD — follows the nearest
+planet, so the new world's 8 sites scan exactly like Ember's. Tahap 2
+opens the first 3 worlds (Ember, Verdant, Azure); the other 9 worlds
+are on the chart and clickable, but the full 12-world atlas, upgrades,
+and a reachable win land in Tahap 3.
 
 ## Tahap 1 status (4 Des 2026, ~19:10–20:15 WIB)
 

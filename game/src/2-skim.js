@@ -50,6 +50,18 @@ export function travelCostFor(dist) {
   return TRAVEL_BASE_COST + Math.floor(dist / 200) * TRAVEL_COST_PER_200U;
 }
 
+/**
+ * Tahap 2 charts the first 3 worlds (Ember, Verdant, Azure). The other
+ * nine are on the star chart but uncharted: the chart refuses to plot a
+ * course there until Tahap 3 opens the full atlas. The skim/scan/render
+ * code stays planet-generic — the gate is on course-plotting, the
+ * travel feature itself.
+ */
+export const CHARTED_PLANETS = 3;
+export function isCharted(index) {
+  return index >= 0 && index < CHARTED_PLANETS;
+}
+
 /** The planet nearest the ship (by centre distance), with its index. */
 export function nearestPlanet(world, ship) {
   let best = null;

@@ -10,7 +10,7 @@ import { generateWorld, createInitialState, SEED } from '../game/src/1-world.js'
 import {
   depthMeters, skimRates, skimStep, flyStep, recomputeScore,
   SKIM_FUEL_PER_M, SKIM_HEAT_PER_M, TANK_MAX, PENDING_MAX,
-  nearestPlanet, travelCostFor, gradeMultiplier,
+  nearestPlanet, travelCostFor, gradeMultiplier, isCharted, CHARTED_PLANETS,
 } from '../game/src/2-skim.js';
 import { nearestScannableSite, scanSite, atlasCount } from '../game/src/3-scan.js';
 import { stageShot } from '../game/src/7-shots.js';
@@ -311,6 +311,14 @@ probe('travel: nearest planet follows the ship', () => {
   state.ship.y = world.planets[2].y;
   assert.equal(nearestPlanet(world, state.ship).index, 2, 'ship at Azure still reads Verdant');
   console.log('  measured: nearest planet 0 → 1 → 2 as the ship moves');
+});
+
+probe('travel: only the first 3 worlds are charted (Tahap 2 scope gate)', () => {
+  assert.equal(CHARTED_PLANETS, 3, 'CHARTED_PLANETS must be 3 in Tahap 2');
+  for (let i = 0; i < 3; i += 1) assert.ok(isCharted(i), `planet ${i} must be charted`);
+  for (let i = 3; i < 12; i += 1) assert.ok(!isCharted(i), `planet ${i} must be uncharted until Tahap 3`);
+  assert.ok(!isCharted(-1) && !isCharted(12), 'out-of-range indices are uncharted');
+  console.log('  measured: charted = Ember, Verdant, Azure; Rust..Far Light uncharted (chart refuses the course)');
 });
 
 probe('grade: multiplier scales fuel, never heat (m1)', () => {

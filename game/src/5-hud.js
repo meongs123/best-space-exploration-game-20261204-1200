@@ -7,7 +7,7 @@
 // star-chart minimap. Canvas 2D only, no DOM.
 
 import { VIEW_W, VIEW_H } from './4-render.js';
-import { depthMeters, skimRates, gradeMultiplier, travelCostFor, TANK_MAX, HEAT_MAX } from './2-skim.js';
+import { depthMeters, skimRates, gradeMultiplier, travelCostFor, isCharted, TANK_MAX, HEAT_MAX } from './2-skim.js';
 import { SEED } from './1-world.js';
 
 const TITLE = 'RIMLIGHT: skim the rim — dip deeper, scoop more fuel, pay in heat, bank it at the Far Light — 12 worlds, 96 survey sites, 8 fuel grades, 40 relics';
@@ -391,6 +391,13 @@ export function drawChart(ctx, world, state) {
     } else if (state.travelTarget === p.index) {
       ctx.fillStyle = '#ffd76a';
       ctx.fillText('COURSE SET — FLYING THERE', px, py + r + 46);
+    } else if (!isCharted(p.index)) {
+      // Beyond the survey rim: no course, no cost — the world is on
+      // the chart for the atlas, not for travel, until Tahap 3.
+      if (py + r + 46 < 712) {
+        ctx.fillStyle = '#5a6273';
+        ctx.fillText('uncharted', px, py + r + 46);
+      }
     } else {
       const dist = Math.hypot(p.x - state.ship.x, p.y - state.ship.y);
       let clearBelow = true;

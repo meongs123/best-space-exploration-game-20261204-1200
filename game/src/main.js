@@ -8,7 +8,7 @@
 // is set after the first render, so a headless capture can wait on it.
 
 import { generateWorld, createInitialState, SEED, ATMO_THICKNESS } from './1-world.js';
-import { flyStep, skimStep, recomputeScore, TANK_MAX, nearestPlanet, travelCostFor, TRAVEL_RESERVE, gradeMultiplier } from './2-skim.js';
+import { flyStep, skimStep, recomputeScore, TANK_MAX, nearestPlanet, travelCostFor, TRAVEL_RESERVE, gradeMultiplier, isCharted } from './2-skim.js';
 import { nearestScannableSite, scanSite, logDiscovery } from './3-scan.js';
 import { drawWorld, bakeShipSprite, bakePlanetSprite, VIEW_W, VIEW_H } from './4-render.js';
 import { drawHud, drawChart, drawTitle, drawEnd, chartPlanetAt } from './5-hud.js';
@@ -153,6 +153,13 @@ function setCourse(index) {
   if (!target || state.phase !== 'play') return false;
   if (index === state.currentPlanet) {
     state.chartOpen = false;
+    return false;
+  }
+  // Tahap 2 charts 3 worlds; the other nine are on the chart but the
+  // course button refuses them until the full atlas opens (Tahap 3).
+  if (!isCharted(index)) {
+    state.banner = `UNCHARTED — ${target.name.toUpperCase()} LIES BEYOND THE SURVEY RIM`;
+    state.bannerUntil = state.time + 2.2;
     return false;
   }
   const dist = Math.hypot(target.x - state.ship.x, target.y - state.ship.y);
