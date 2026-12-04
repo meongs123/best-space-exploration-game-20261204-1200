@@ -51,13 +51,14 @@ export function travelCostFor(dist) {
 }
 
 /**
- * Tahap 2 charts the first 3 worlds (Ember, Verdant, Azure). The other
- * nine are on the star chart but uncharted: the chart refuses to plot a
- * course there until Tahap 3 opens the full atlas. The skim/scan/render
- * code stays planet-generic — the gate is on course-plotting, the
- * travel feature itself.
+ * Tahap 3 opens the full atlas (B2): all 12 worlds are charted and
+ * travelable, so ATLAS COMPLETE (96/96) at the Far Light is reachable.
+ * The gate stays as a function — isCharted(index) is true for every real
+ * planet, false out of range — so the chart's refusal path (banner,
+ * no fuel spent) still exists for invalid targets. The skim/scan/render
+ * code stays planet-generic; the gate was only ever on course-plotting.
  */
-export const CHARTED_PLANETS = 3;
+export const CHARTED_PLANETS = 12;
 export function isCharted(index) {
   return index >= 0 && index < CHARTED_PLANETS;
 }

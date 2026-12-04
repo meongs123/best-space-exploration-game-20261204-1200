@@ -171,8 +171,9 @@ function setCourse(index) {
     state.chartOpen = false;
     return false;
   }
-  // Tahap 2 charts 3 worlds; the other nine are on the chart but the
-  // course button refuses them until the full atlas opens (Tahap 3).
+  // Tahap 3: all 12 worlds are charted — the refusal below only fires
+  // for an out-of-range target now. The gate stays: a refused course
+  // spends no fuel and says so on a banner.
   if (!isCharted(index)) {
     state.banner = `UNCHARTED — ${target.name.toUpperCase()} LIES BEYOND THE SURVEY RIM`;
     state.bannerUntil = state.time + 2.2;

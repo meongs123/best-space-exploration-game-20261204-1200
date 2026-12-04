@@ -313,12 +313,11 @@ probe('travel: nearest planet follows the ship', () => {
   console.log('  measured: nearest planet 0 → 1 → 2 as the ship moves');
 });
 
-probe('travel: only the first 3 worlds are charted (Tahap 2 scope gate)', () => {
-  assert.equal(CHARTED_PLANETS, 3, 'CHARTED_PLANETS must be 3 in Tahap 2');
-  for (let i = 0; i < 3; i += 1) assert.ok(isCharted(i), `planet ${i} must be charted`);
-  for (let i = 3; i < 12; i += 1) assert.ok(!isCharted(i), `planet ${i} must be uncharted until Tahap 3`);
+probe('travel: all 12 worlds are charted (Tahap 3 — the rim gate is lifted)', () => {
+  assert.equal(CHARTED_PLANETS, 12, 'CHARTED_PLANETS must be 12 in Tahap 3');
+  for (let i = 0; i < 12; i += 1) assert.ok(isCharted(i), `planet ${i} must be charted`);
   assert.ok(!isCharted(-1) && !isCharted(12), 'out-of-range indices are uncharted');
-  console.log('  measured: charted = Ember, Verdant, Azure; Rust..Far Light uncharted (chart refuses the course)');
+  console.log('  measured: charted = all 12 worlds, Ember..Far Light; the win (96/96 at Far Light) is reachable');
 });
 
 probe('grade: multiplier scales fuel, never heat (m1)', () => {

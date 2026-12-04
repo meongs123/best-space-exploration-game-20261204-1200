@@ -392,8 +392,10 @@ export function drawChart(ctx, world, state) {
       ctx.fillStyle = '#ffd76a';
       ctx.fillText('COURSE SET — FLYING THERE', px, py + r + 46);
     } else if (!isCharted(p.index)) {
-      // Beyond the survey rim: no course, no cost — the world is on
-      // the chart for the atlas, not for travel, until Tahap 3.
+      // Guard only: Tahap 3 charts all 12 worlds, so no real planet
+      // reaches this branch. Kept so an out-of-range target still
+      // refuses cleanly instead of showing a cost for a course that
+      // can never be plotted.
       if (py + r + 46 < 712) {
         ctx.fillStyle = '#5a6273';
         ctx.fillText('uncharted', px, py + r + 46);
