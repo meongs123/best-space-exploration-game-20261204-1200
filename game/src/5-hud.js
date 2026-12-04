@@ -57,7 +57,7 @@ export function drawHud(ctx, world, state, planet) {
   ctx.font = '13px sans-serif';
   ctx.textAlign = 'right';
   const up = state.upgrades ?? { scoop: 0, shield: 0, tank: 0 };
-  ctx.fillText(`SEED ${SEED}  ·  ${planet.name} · ${planet.gradeName} fuel (grade ${planet.grade} ×${mult.toFixed(1)})  ·  SCOOP T${up.scoop} · SHIELD T${up.shield} · TANK T${up.tank}`, VIEW_W - 14, 28);
+  ctx.fillText(`SEED ${SEED}  ·  ${planet.name} · ${planet.gradeName} fuel (grade ${planet.grade} ×${mult.toFixed(1)})  ·  UPG S${up.scoop}/H${up.shield}/T${up.tank}`, VIEW_W - 14, 28);
 
   // FUEL panel — the big number, with the live scoop rate beside it.
   panel(ctx, 12, 56, 300, 86);
@@ -408,6 +408,9 @@ export function drawChart(ctx, world, state) {
   // sites + grade + course cost, status. Each line sits on a dark pill,
   // so grey text stays readable even when it crosses a bright neighbour
   // disc — the old shadow halo still let 'uncharted' clip on Frost (n2).
+  // A planet whose label zone below is blocked by a neighbour's disc
+  // (Azure's cost line used to paint over Rust's name) flips its
+  // labels ABOVE its disc instead, when the space above is free.
   const labels = chartLabels(world, state);
   for (const p of world.planets) {
     const pos = chartPlanetPos(world, p);
@@ -415,25 +418,79 @@ export function drawChart(ctx, world, state) {
     const py = pos.y;
     const r = pos.r;
     const lab = labels[p.index];
+    let above = false;
+    for (const q of world.planets) {
+      if (q.index === p.index) continue;
+      const qp = chartPlanetPos(world, q);
+      if (Math.abs(qp.x - px) < 130 && qp.y > py && qp.y - py < r + 70) { above = true; break; }
+    }
+    if (above) {
+      for (const q of world.planets) {
+        if (q.index === p.index) continue;
+        const qp = chartPlanetPos(world, q);
+        if (Math.abs(qp.x - px) < 130 && qp.y < py && py - qp.y < r + 70) { above = false; break; }
+      }
+    }
+    const dir = above ? -1 : 1;
+    // Above the disc the name reads first (top), so the offsets run
+    // outward from the disc: name nearest the disc below, name farthest
+    // above. Below the disc the order is name, sites, status.
+    const offs = above ? [46, 31, 16] : [16, 31, 46];
     const lines = [
-      { text: lab.line1, font: 'bold 13px sans-serif', color: '#ffffff', y: py + r + 16 },
-      { text: lab.line2, font: '11px sans-serif', color: '#c8d2e0', y: py + r + 31 },
+      { text: lab.line1, font: 'bold 13px sans-serif', color: '#ffffff', y: py + dir * (r + offs[0]) },
+      { text: lab.line2, font: '11px sans-serif', color: '#c8d2e0', y: py + dir * (r + offs[1]) },
     ];
     if (lab.line3) {
       const color = lab.line3 === 'YOU ARE HERE' ? '#2ec4b6' : lab.line3.startsWith('COURSE SET') ? '#ffd76a' : '#5a6273';
-      lines.push({ text: lab.line3, font: '11px sans-serif', color, y: py + r + 46 });
+      lines.push({ text: lab.line3, font: '11px sans-serif', color, y: py + dir * (r + offs[2]) });
     }
     for (const ln of lines) {
-      if (ln.y > 714) continue;
+      if (ln.y > 714 || ln.y < 100) continue;
       ctx.font = ln.font;
       ctx.textAlign = 'center';
       const w = ctx.measureText(ln.text).width;
+      // Slide the pill sideways when it would paint over a neighbour's
+      // NAME (Violet's cost line used to hide 'Rust' — the two planets
+      // sit 6 u apart vertically, so no up/down flip can separate them).
+      // A pill over a coloured disc is fine; a pill over a name is not.
+      // Each neighbour's name can sit below or above its disc, so both
+      // bands are guarded. Two passes clear chains (A pushes B into C).
+      let cx = px;
+      for (let pass = 0; pass < 2; pass += 1) {
+        let moved = false;
+        for (const q of world.planets) {
+          if (q.index === p.index) continue;
+          const qp = chartPlanetPos(world, q);
+          ctx.font = 'bold 13px sans-serif';
+          const nw = ctx.measureText(labels[q.index].line1).width + 8;
+          ctx.font = ln.font;
+          const bands = [
+            // Name baseline sits at disc + r + 16 below (offs[0] = 16)
+            // and at disc − r − 46 above (offs[0] = 46, name first).
+            { l: qp.x - nw / 2, r: qp.x + nw / 2, t: qp.y + qp.r + 5, b: qp.y + qp.r + 20 },
+            { l: qp.x - nw / 2, r: qp.x + nw / 2, t: qp.y - qp.r - 57, b: qp.y - qp.r - 42 },
+          ];
+          for (const b of bands) {
+            const pl = cx - w / 2 - 5;
+            const pr = cx + w / 2 + 5;
+            const pt = ln.y - 11;
+            const pb = ln.y + 4;
+            if (pr > b.l && pl < b.r && pb > b.t && pt < b.b) {
+              if (cx <= qp.x) cx = b.l - w / 2 - 11;
+              else cx = b.r + w / 2 + 11;
+              moved = true;
+            }
+          }
+        }
+        cx = Math.max(w / 2 + 10, Math.min(VIEW_W - w / 2 - 10, cx));
+        if (!moved) break;
+      }
       ctx.fillStyle = 'rgba(8,5,18,0.88)';
       ctx.beginPath();
-      ctx.roundRect(px - w / 2 - 5, ln.y - 11, w + 10, 15, 4);
+      ctx.roundRect(cx - w / 2 - 5, ln.y - 11, w + 10, 15, 4);
       ctx.fill();
       ctx.fillStyle = ln.color;
-      ctx.fillText(ln.text, px, ln.y);
+      ctx.fillText(ln.text, cx, ln.y);
     }
   }
   const layout = chartLayout(world);
