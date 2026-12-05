@@ -170,12 +170,20 @@ screen, sparse cover). R2 fixes, all from real runs, no faked numbers:
 - **Chart re-rendered** (`?shot=2`): planets are the baked textured
   sprites (craters/clouds/terminator), plus survey-route lanes, grade
   7+ hazard triangles, a legend, and an opaque starfield background
-  (no HUD ghosting). ATLAS 4/96, Ember 4/8.
-- **Shot 3 is the BANK moment** (was "heat danger"): scan 4 sites,
-  dive 35 m, climb out, freeze the instant the bank lands — banner
-  "BANK IT AT THE RIM", popup "BANKED +893 FUEL", FUEL panel
-  "BANKED +893", HEAT 74° "HOT — BANK SOON", HULL 100, ATLAS 4/96,
-  SCORE 707, 4-entry log with named finds.
+  (no HUD ghosting). ATLAS 4/96, Ember 4/8. **Fix round:** the shot
+  uses a compact chart — 2x discs, name-only labels, no legend — so
+  the 12 worlds read as textured worlds (not dots) at 300 px; the
+  live in-game chart keeps the full labels, costs and legend.
+- **Shot 3 is the BANK moment** (was "heat danger"): real course to
+  Verdant (grade 2, green — not Ember, so shots 1 and 3 are no longer
+  near-duplicates), scan 4 sites, dive 30 m, climb out, freeze the
+  instant the bank lands — banner "BANK IT AT THE RIM", popup
+  "BANKED +757 FUEL", FUEL panel "BANKED +757", HEAT 57°
+  "BANKED ✓" (no longer "HOT — BANK SOON" next to a landed bank),
+  HULL 100, ATLAS 4/96, SCORE 721, 4-entry log with named Verdant
+  finds. The haul fits the tank whole: fuel 243.0 before the bank +
+  757 banked = 1000.0, clipped 0 (the R2 Ember staging clipped 167:
+  274.0 + 893 = 1167 vs the 1000 cap — recorded in PROGRESS.md).
 - **Win screen** (`?shot=4`): overlay 0.86 → 0.52 + text panel, so
   the Far Light, ship and asteroids stay visible; RELICS line now
   reads "4 HELD / 40 FOUND (36 SPENT ON UPGRADES)" — the R1 "4/40"
@@ -183,16 +191,21 @@ screen, sparse cover). R2 fixes, all from real runs, no faked numbers:
   found". Numbers unchanged: SCORE 13848, DATA 13215, BANKED 4333.
 - **Cover densified** (`?shot=1`): ship sprite 256 → 320 px, far
   worlds textured, 6-rock render-only cluster in the right third,
-  4 real scans before the dive — ATLAS 4/96, RELICS 2/40, SCORE 618,
+  4 real scans before the dive — ATLAS 4/96, RELICS HELD 2, SCORE 618,
   log 4 entries (Surveyed Ember Vent +118, Relic (1/40), Surveyed
   Ember Ridge +126, Relic (2/40)), +312 FUEL/s at DEPTH 26 m,
-  PENDING 339, HULL 100. Right-side flat-dark 4.8% (was ~40%).
+  PENDING 339, HULL 100. Right-side flat-dark 0% (was ~40% at QC2).
+  **Fix round:** sky + nebula wash lifted (cover mean luminance
+  42.7 → 48.0, %L<30 52.1 → 40.9).
 - **Probes: 36/36 PASS** (`node probes/probe.mjs`) — 33 kept + 3 new
   R2 shot probes (shots 1–3 freeze with 4+ scans, real progress, no
-  eject). World hash still **51664ad0**. All 4 shots captured 2×
-  byte-identical, 0 console errors. 300 px check: title + big numbers
-  read on every shot; "BANK IT AT THE RIM / BANKED +893 FUEL" and
-  "ATLAS COMPLETE" read clearest.
+  eject), plus fix-round assertions (compact chart on shot 2; Verdant
+  + zero-clip bank on shot 3). World hash still **51664ad0**. All 4
+  shots captured 2× byte-identical, 0 console errors. 300 px check:
+  title + big numbers read on every shot; "BANK IT AT THE RIM /
+  BANKED +757 FUEL" two clean lines and "ATLAS COMPLETE" read
+  clearest; win-screen proof digits read at full size / 768×480, not
+  digit-by-digit at 300 px.
 - **Staging hazards found and fixed during R2** (see PROGRESS.md):
   a 57 m bank dive ejects (heat budget is descent + climb, not
   descent alone); the cover hover overshot 26 m to 36 m and ejected
@@ -203,7 +216,8 @@ screen, sparse cover). R2 fixes, all from real runs, no faked numbers:
 - Known gaps (honest): palette stays dark purple/orange space vs the
   bright warm reference — density/layering/texture now match the bar,
   brightness does not (genre constraint, not re-skinned in the R2
-  window). Blind panel: **still not run** — single-agent session.
+  window; fix round lifted the wash/sky: cover mean L 42.7 → 48.0,
+  still ~2.5x below the reference 119.6). Blind panel: **still not run** — single-agent session.
 
 ## Tahap 1 status (4 Des 2026, ~19:10–20:15 WIB)
 

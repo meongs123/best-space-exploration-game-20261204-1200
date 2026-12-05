@@ -120,7 +120,10 @@ export function drawHud(ctx, world, state, planet) {
   bar(ctx, 336, 120, 186, 10, heatFrac, heatColor, 'rgba(255,255,255,0.14)');
   ctx.fillStyle = '#e8f2ff';
   ctx.font = '12px sans-serif';
-  ctx.fillText(heatFrac >= 0.85 ? 'OVERHEAT!' : heatFrac >= 0.55 ? 'HOT — BANK SOON' : 'cool', 420, 106);
+  // R2 fix: while the bank banner is live the haul is already banked —
+  // "HOT — BANK SOON" next to "BANKED +n" contradicts the event.
+  const bankLive = state.time < state.lastBankedUntil && state.lastBanked > 0;
+  ctx.fillText(bankLive ? 'BANKED ✓' : heatFrac >= 0.85 ? 'OVERHEAT!' : heatFrac >= 0.55 ? 'HOT — BANK SOON' : 'cool', 420, 106);
 
   // HULL panel.
   panel(ctx, 546, 56, 150, 86);
@@ -142,10 +145,10 @@ export function drawHud(ctx, world, state, planet) {
   ctx.fillText(`${state.atlas}/96`, 720, 106);
   ctx.fillStyle = '#8a93a8';
   ctx.font = 'bold 12px sans-serif';
-  ctx.fillText('RELICS', 810, 76);
+  ctx.fillText('RELICS HELD', 810, 76);
   ctx.fillStyle = '#ffd76a';
   ctx.font = 'bold 24px sans-serif';
-  ctx.fillText(`${state.relics}/40`, 810, 106);
+  ctx.fillText(`${state.relics}`, 810, 106);
   ctx.fillStyle = '#8a93a8';
   ctx.font = 'bold 12px sans-serif';
   ctx.fillText('SCORE', 898, 76);
@@ -185,12 +188,16 @@ export function drawHud(ctx, world, state, planet) {
 
   // Centre banners: bank moment, eject, and popups. M4: big and
   // unmissable — the bank banner is the payoff the judge must see.
+  // R2 fix: banner (y148–200) and popup (baseline 242, glyph tops
+  // ~220) are 20 px clear — the old popup baseline 224 put glyph tops
+  // at ~202, 6 px INSIDE the banner box, and the orange border sliced
+  // through "BANKED +893 FUEL" (visible at full size, a smear at 300 px).
   if (state.banner && state.time < state.bannerUntil) {
     const bw = 620;
     const bx = (VIEW_W - bw) / 2;
     ctx.fillStyle = 'rgba(10,7,24,1.0)';
     ctx.beginPath();
-    ctx.roundRect(bx, 156, bw, 52, 10);
+    ctx.roundRect(bx, 148, bw, 52, 10);
     ctx.fill();
     ctx.strokeStyle = '#ff9a3c';
     ctx.lineWidth = 2;
@@ -198,7 +205,7 @@ export function drawHud(ctx, world, state, planet) {
     ctx.fillStyle = '#ffd76a';
     ctx.font = 'bold 28px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(state.banner, VIEW_W / 2, 191);
+    ctx.fillText(state.banner, VIEW_W / 2, 183);
     ctx.textAlign = 'left';
   }
   if (state.popup && state.time < state.popupUntil) {
@@ -208,7 +215,7 @@ export function drawHud(ctx, world, state, planet) {
     ctx.fillStyle = '#2ec4b6';
     ctx.font = 'bold 30px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(state.popup, VIEW_W / 2, 224);
+    ctx.fillText(state.popup, VIEW_W / 2, 242);
     ctx.restore();
     ctx.textAlign = 'left';
   }
@@ -362,6 +369,10 @@ export function chartLabels(world, state) {
 }
 
 export function drawChart(ctx, world, state) {
+  // Compact mode (shot 2 only): 2x discs, name-only labels, no legend —
+  // see the subtitle/disc/label passes below. Declared up here because
+  // the background wash already reads it.
+  const compact = !!state.chartCompact;
   // R2: the chart background is FULLY OPAQUE — the R1 0.95 fill let the
   // HUD title and panels ghost through the top-left corner. A seeded
   // starfield + two nebula washes give it texture instead of flat black.
@@ -381,7 +392,7 @@ export function drawChart(ctx, world, state) {
       const ng = ctx.createRadialGradient(nx * VIEW_W, ny * VIEW_H, 0, nx * VIEW_W, ny * VIEW_H, nr);
       ng.addColorStop(0, col);
       ng.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.globalAlpha = 0.20;
+      ctx.globalAlpha = compact ? 0.32 : 0.20;
       ctx.fillStyle = ng;
       ctx.beginPath();
       ctx.arc(nx * VIEW_W, ny * VIEW_H, nr, 0, Math.PI * 2);
@@ -393,11 +404,25 @@ export function drawChart(ctx, world, state) {
   ctx.font = 'bold 30px sans-serif';
   ctx.textAlign = 'center';
   ctx.fillText('STAR CHART — THE ATLAS', VIEW_W / 2, 60);
-  ctx.fillStyle = '#e8f2ff';
-  ctx.font = '16px sans-serif';
-  ctx.fillText(`ATLAS ${state.atlas}/96  ·  RELICS ${state.relics}/40  ·  click a planet to plot a course there (M to close, U for upgrades)`, VIEW_W / 2, 88);
+  // R2 fix: the compact (screenshot) chart drops the per-planet cost
+  // lines and the legend — at 300 px they are illegible clutter — and
+  // paints name-only labels over 2x discs (see the disc pass below).
+  // The in-game chart keeps the full labels: every course cost stays
+  // visible before any click (n1), the legend stays, discs stay 1x.
+  if (compact) {
+    ctx.fillStyle = '#e8f2ff';
+    ctx.font = 'bold 20px sans-serif';
+    ctx.fillText(`ATLAS ${state.atlas}/96  ·  RELICS ${state.relics} HELD  ·  12 WORLDS`, VIEW_W / 2, 90);
+  } else {
+    ctx.fillStyle = '#e8f2ff';
+    ctx.font = '16px sans-serif';
+    ctx.fillText(`ATLAS ${state.atlas}/96  ·  RELICS ${state.relics} HELD  ·  click a planet to plot a course there (M to close, U for upgrades)`, VIEW_W / 2, 88);
+  }
   // Legend, top-left under the title: what the marks mean. Opaque pill,
   // clear of every planet label (top strip y 100-124 is empty).
+  // Skipped in compact mode: at 300 px the 12 px legend is illegible,
+  // and the hazard triangles it explains are not painted there either.
+  if (!compact) {
   ctx.fillStyle = 'rgba(8,5,18,0.92)';
   ctx.beginPath();
   ctx.roundRect(12, 100, 668, 24, 6);
@@ -409,6 +434,7 @@ export function drawChart(ctx, world, state) {
   ctx.font = '12px sans-serif';
   ctx.textAlign = 'left';
   ctx.fillText('— survey route   ·   ▲ grade 7+ deep world   ·   white ring = current world   ·   dashed ring = course set', 22, 116);
+  }
   // Survey-route lanes: dashed lines joining the worlds in atlas order,
   // so the chart reads as a system (a route), not a scatter of dots.
   // The leg out of the current world draws brighter; a plotted course
@@ -441,7 +467,11 @@ export function drawChart(ctx, world, state) {
     const pos = chartPlanetPos(world, p);
     const px = pos.x;
     const py = pos.y;
-    const r = pos.r;
+    // R2 fix: compact chart discs are 2x (r 30–60 px at 1280 = 7–14 px
+    // radius at 300 px — textured worlds, not dots; the 1x discs were
+    // 3.5–7 px at 300 px). A global 2x would merge Azure/Rust in the
+    // live chart too, so the scale-up lives only in the compact shot.
+    const r = compact ? pos.r * 2 : pos.r;
     const glow = ctx.createRadialGradient(px, py, 0, px, py, r * 2);
     glow.addColorStop(0, p.atmo + '44');
     glow.addColorStop(1, 'rgba(0,0,0,0)');
@@ -464,8 +494,9 @@ export function drawChart(ctx, world, state) {
     ctx.stroke();
     ctx.globalAlpha = 1;
     // Hazard marker: grade 7+ worlds are deep, high-heat dives — an
-    // amber triangle above the disc, explained in the legend.
-    if (p.grade >= 7) {
+    // amber triangle above the disc, explained in the legend. Not
+    // painted in compact mode (no legend there to explain it).
+    if (!compact && p.grade >= 7) {
       ctx.fillStyle = '#ffb52e';
       ctx.beginPath();
       ctx.moveTo(px, py - r - 16);
@@ -504,7 +535,7 @@ export function drawChart(ctx, world, state) {
     const pos = chartPlanetPos(world, p);
     const px = pos.x;
     const py = pos.y;
-    const r = pos.r;
+    const r = compact ? pos.r * 2 : pos.r;
     const lab = labels[p.index];
     let above = false;
     for (const q of world.planets) {
@@ -523,12 +554,17 @@ export function drawChart(ctx, world, state) {
     // Above the disc the name reads first (top), so the offsets run
     // outward from the disc: name nearest the disc below, name farthest
     // above. Below the disc the order is name, sites, status.
+    // Compact mode paints the NAME ONLY, bold 15 px — the sites/cost/
+    // status lines are illegible clutter at 300 px, and the chart's
+    // full labels still exist in the live game (chartLabels unchanged).
     const offs = above ? [46, 31, 16] : [16, 31, 46];
-    const lines = [
-      { text: lab.line1, font: 'bold 13px sans-serif', color: '#ffffff', y: py + dir * (r + offs[0]) },
-      { text: lab.line2, font: '11px sans-serif', color: '#c8d2e0', y: py + dir * (r + offs[1]) },
-    ];
-    if (lab.line3) {
+    const lines = compact
+      ? [{ text: lab.line1, font: 'bold 15px sans-serif', color: '#ffffff', y: py + dir * (r + offs[0]) }]
+      : [
+        { text: lab.line1, font: 'bold 13px sans-serif', color: '#ffffff', y: py + dir * (r + offs[0]) },
+        { text: lab.line2, font: '11px sans-serif', color: '#c8d2e0', y: py + dir * (r + offs[1]) },
+      ];
+    if (!compact && lab.line3) {
       const color = lab.line3 === 'YOU ARE HERE' ? '#2ec4b6' : lab.line3.startsWith('COURSE SET') ? '#ffd76a' : '#5a6273';
       lines.push({ text: lab.line3, font: '11px sans-serif', color, y: py + dir * (r + offs[2]) });
     }
@@ -549,14 +585,15 @@ export function drawChart(ctx, world, state) {
         for (const q of world.planets) {
           if (q.index === p.index) continue;
           const qp = chartPlanetPos(world, q);
-          ctx.font = 'bold 13px sans-serif';
+          const qr = compact ? qp.r * 2 : qp.r;
+          ctx.font = compact ? 'bold 15px sans-serif' : 'bold 13px sans-serif';
           const nw = ctx.measureText(labels[q.index].line1).width + 8;
           ctx.font = ln.font;
           const bands = [
             // Name baseline sits at disc + r + 16 below (offs[0] = 16)
             // and at disc − r − 46 above (offs[0] = 46, name first).
-            { l: qp.x - nw / 2, r: qp.x + nw / 2, t: qp.y + qp.r + 5, b: qp.y + qp.r + 20 },
-            { l: qp.x - nw / 2, r: qp.x + nw / 2, t: qp.y - qp.r - 57, b: qp.y - qp.r - 42 },
+            { l: qp.x - nw / 2, r: qp.x + nw / 2, t: qp.y + qr + 5, b: qp.y + qr + 20 },
+            { l: qp.x - nw / 2, r: qp.x + nw / 2, t: qp.y - qr - 57, b: qp.y - qr - 42 },
           ];
           for (const b of bands) {
             const pl = cx - w / 2 - 5;
@@ -584,7 +621,7 @@ export function drawChart(ctx, world, state) {
   const layout = chartLayout(world);
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
-  ctx.arc(layout.cx + state.ship.x * layout.scale, layout.cy + state.ship.y * layout.scale, 5, 0, Math.PI * 2);
+  ctx.arc(layout.cx + state.ship.x * layout.scale, layout.cy + state.ship.y * layout.scale, compact ? 7 : 5, 0, Math.PI * 2);
   ctx.fill();
   ctx.textAlign = 'left';
 }
@@ -598,7 +635,7 @@ export function drawUpgrades(ctx, world, state) {
   ctx.fillStyle = '#ffd76a';
   ctx.font = 'bold 30px sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(`UPGRADES — RELICS ${state.relics}/40`, VIEW_W / 2, 60);
+  ctx.fillText(`UPGRADES — RELICS ${state.relics} HELD`, VIEW_W / 2, 60);
   ctx.fillStyle = '#e8f2ff';
   ctx.font = '16px sans-serif';
   ctx.fillText('Relics buy power. Spending a relic removes its 50 score points — power now vs score later. Press 1 / 2 / 3 to buy, U to close.', VIEW_W / 2, 88);

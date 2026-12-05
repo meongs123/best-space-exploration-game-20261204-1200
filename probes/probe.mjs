@@ -429,8 +429,9 @@ probe('shots R2: shot 2 freezes with the chart open and 4+ scans', () => {
   const rep = stageShot('2', game);
   assert.equal(rep.frozen, true, `shot 2 did not freeze: ${JSON.stringify(rep)}`);
   assert.equal(game.state.chartOpen, true, 'chart must be open in shot 2');
+  assert.equal(game.state.chartCompact, true, 'shot 2 must use the compact chart (2x discs, name-only labels)');
   assert.ok(game.state.atlas >= 4, `chart atlas ${game.state.atlas}/96 — Ember must read 4/8, not 1/8`);
-  console.log(`  measured: shot 2 frozen, chart open, atlas ${rep.atlas}/96, score ${rep.score}`);
+  console.log(`  measured: shot 2 frozen, compact chart open, atlas ${rep.atlas}/96, score ${rep.score}`);
 });
 
 probe('shots R2: shot 3 freezes on the bank — BANKED +n, log 4+, heat hot', () => {
@@ -444,7 +445,14 @@ probe('shots R2: shot 3 freezes on the bank — BANKED +n, log 4+, heat hot', ()
   assert.ok(game.state.log.length >= 4, `bank-shot log has ${game.state.log.length} entries, need 4`);
   assert.ok(game.state.ship.heat > 40, `heat ${game.state.ship.heat.toFixed(1)} at the bank — the dive price must still show`);
   assert.equal(game.state.ship.hull, 100, `hull ${game.state.ship.hull} — the bank staging must never eject`);
-  console.log(`  measured: shot 3 BANKED +${rep.banked} fuel, heat ${game.state.ship.heat.toFixed(1)}, atlas ${rep.atlas}/96, score ${rep.score}, fuel ${rep.fuel}`);
+  // R2 fix: the bank shot is staged on VERDANT now (not Ember — shots
+  // 1 and 3 were near-duplicates), and the haul must FIT the tank:
+  // the R2 Ember staging clipped 167 fuel (274.4 + 893.3 vs cap 1000).
+  assert.equal(rep.planet, 'Verdant', `bank planet ${rep.planet} — must be Verdant, not Ember`);
+  assert.ok(game.state.log.some((e) => e.text.includes('Verdant')), 'bank-shot log must show the Verdant surveys');
+  assert.ok(typeof rep.fuelBeforeBank === 'number', `no fuel-before-bank snapshot: ${JSON.stringify(rep)}`);
+  assert.ok(rep.clipped <= 0.1, `bank clipped ${rep.clipped} fuel against the cap (fuel before ${rep.fuelBeforeBank} + banked ${rep.banked}) — the haul must land whole`);
+  console.log(`  measured: shot 3 BANKED +${rep.banked} fuel on ${rep.planet}, heat ${game.state.ship.heat.toFixed(1)}, atlas ${rep.atlas}/96, score ${rep.score}, fuel ${rep.fuel} (before bank ${rep.fuelBeforeBank}, clipped ${rep.clipped})`);
 });
 
 probe('mission: full playthrough wins — ATLAS COMPLETE 96/96 at the Far Light', () => {

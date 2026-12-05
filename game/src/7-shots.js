@@ -14,7 +14,7 @@
 // unimplemented shot returns frozen:false with a clear error —
 // it never silently re-stages shot 1 and pretends the shot exists.
 
-import { depthMeters, nearestPlanet, travelCostFor, buyUpgrade, UPGRADE_TRACKS, upgradeCost } from './2-skim.js';
+import { depthMeters, nearestPlanet, travelCostFor, buyUpgrade, UPGRADE_TRACKS, upgradeCost, tankCapacity } from './2-skim.js';
 import { nearestScannableSite, scanSite } from './3-scan.js';
 import { readSteering } from './6-input.js';
 
@@ -255,57 +255,89 @@ export function stageShot2(game) {
     return { steps: prescan.steps, depth: depthMeters(state.ship, ember), frozen: false, error: `chart staging scanned ${prescan.scanned}/4 sites`, atlas: state.atlas, chart: false };
   }
   state.chartOpen = true;
-  return { steps: prescan.steps, depth: depthMeters(state.ship, ember), frozen: true, chart: state.chartOpen, atlas: state.atlas, score: state.score, relics: state.relics };
+  // R2 fix: the compact chart — 2x discs, name-only labels, no legend
+  // (drawChart, 5-hud.js). The live in-game chart is untouched.
+  state.chartCompact = true;
+  return { steps: prescan.steps, depth: depthMeters(state.ship, ember), frozen: true, chart: state.chartOpen, chartCompact: state.chartCompact, atlas: state.atlas, score: state.score, relics: state.relics };
 }
 
 /**
- * Stage shot 3 (the BANK moment — R2 re-stage, was "heat danger"): scan
- * 4 sites on Ember, dive to 57 m, build a big pending haul, then climb
+ * Stage shot 3 (the BANK moment — R2 fix, was Ember): fly a real course
+ * to VERDANT (grade 2, green — a different planet, bearing and palette
+ * from the Ember cover, so shots 1 and 3 stop being near-duplicates),
+ * scan 4 sites there, dive to 30 m, build a pending haul, then climb
  * out past the rim and freeze the instant the bank lands — banner
  * "BANK IT AT THE RIM", popup "BANKED +n FUEL", FUEL panel "BANKED +n",
  * heat still hot from the dive, and a 4-entry log with real ATLAS/SCORE
- * progress. The R1 shot showed an empty log, ATLAS 0/96, SCORE 0 and no
- * bank at all; this frame is the named hook moment.
+ * progress (plus the course/arrival lines above it).
+ * QC finding 8 (clip): the R2 Ember staging banked +893 with fuel 274
+ * before the bank — 274+893=1167 vs the 1000 cap, so 167 fuel was
+ * silently clipped and the tank only rose +726. This staging banks a
+ * haul sized to FIT the tank: fuel-before-bank + banked <= cap, with
+ * margin — the dive is 30 m (not 35 m) and the hold leaves at pending
+ * >= 350, so the banked haul lands whole. bankSnap (fuelBeforeBank /
+ * clipped) is measured every run and the probe asserts clipped == 0.
+ * The R1 shot showed an empty log, ATLAS 0/96, SCORE 0 and no bank at
+ * all; this frame is the named hook moment.
  */
 export function stageShot3(game) {
   game.reset();
   const { world, state } = game;
-  const ember = world.planets[0];
+  const verdant = world.planets[1];
 
-  const prescan = scanSitesOn(game, ember, 4);
-  if (prescan.scanned < 4 || state.phase !== 'play') {
-    return { steps: prescan.steps, depth: depthMeters(state.ship, ember), frozen: false, error: `bank staging scanned ${prescan.scanned}/4 sites`, atlas: state.atlas, heat: state.ship.heat };
+  // Real course Ember -> Verdant (24 fuel by distance, same controller
+  // the player uses), then the arrival flips currentPlanet to Verdant.
+  let steps = 0;
+  if (!game.setCourse(1)) {
+    return { steps, depth: 0, frozen: false, error: 'could not plot course to Verdant', atlas: state.atlas, heat: state.ship.heat };
+  }
+  let guard = 0;
+  while (state.travelTarget !== null && guard < 7200 && state.phase === 'play') {
+    const mv = readSteering(game.input, state, world);
+    game.step(mv.thrust, mv.steer);
+    steps += 1;
+    guard += 1;
+  }
+  if (state.travelTarget !== null || state.phase !== 'play') {
+    return { steps, depth: depthMeters(state.ship, verdant), frozen: false, error: `never arrived at Verdant (phase ${state.phase})`, atlas: state.atlas, heat: state.ship.heat };
   }
 
-  const bearing = Math.atan2(state.ship.y - ember.y, state.ship.x - ember.x);
-  const outer = ember.radius + 280;
-  // R2 heat budget (measured, not modelled): a 57 m dive + hold + climb
-  // ejects — descent alone lands heat ~90. A 40 m dive banks at heat
-  // 84 (the climb adds ~35 while the ship turns and accelerates out).
-  // A 35 m dive at 75 u/s banks +893 at heat 74: the "HOT — BANK SOON"
-  // band, with 26° of margin to the eject. Pending at arrival is
-  // already ~350, so the hold is a formality.
-  const holdRadius = outer - (35 / 100) * 280;
-  const hx = ember.x + Math.cos(bearing) * holdRadius;
-  const hy = ember.y + Math.sin(bearing) * holdRadius;
+  const prescan = scanSitesOn(game, verdant, 4);
+  steps += prescan.steps;
+  if (prescan.scanned < 4 || state.phase !== 'play') {
+    return { steps, depth: depthMeters(state.ship, verdant), frozen: false, error: `bank staging scanned ${prescan.scanned}/4 sites on Verdant`, atlas: state.atlas, heat: state.ship.heat };
+  }
+
+  const bearing = Math.atan2(state.ship.y - verdant.y, state.ship.x - verdant.x);
+  const outer = verdant.radius + 280;
+  // 30 m dive at 75 u/s: grade-2 skim is 12*30*1.1 = 396 fuel/s, heat
+  // 30/s — the climb adds ~35 heat while the ship turns and exits,
+  // landing heat in the 60s with margin to the eject.
+  const holdRadius = outer - (30 / 100) * 280;
+  const hx = verdant.x + Math.cos(bearing) * holdRadius;
+  const hy = verdant.y + Math.sin(bearing) * holdRadius;
   // Exit point: just past the rim on the same bearing — the bank fires
   // on the crossing.
-  const ex = ember.x + Math.cos(bearing) * (outer + 160);
-  const ey = ember.y + Math.sin(bearing) * (outer + 160);
+  const ex = verdant.x + Math.cos(bearing) * (outer + 160);
+  const ey = verdant.y + Math.sin(bearing) * (outer + 160);
 
   let phase = 'descend';
-  let steps = prescan.steps;
   let frozen = false;
+  // R2 fix (finding 7): snapshot the tank the step the bank lands, so
+  // fuel-before-bank vs the 1000 cap is a measured number, not a guess.
+  // clipped = fuel that overflowed the cap (thrust burn inside the bank
+  // step is <=0.1 fuel, so this is accurate to ~0.1).
+  let bankSnap = null;
   for (; steps < MAX_STEPS && !frozen; steps += 1) {
-    const near = nearestScannableSite(state, ember);
-    if (near) scanSite(state, ember, near);
+    const near = nearestScannableSite(state, verdant);
+    if (near) scanSite(state, verdant, near);
     // Freeze the instant the bank lands: banner + popup + FUEL-panel
     // "BANKED +n" are all live for ~2 s, the ship is just past the rim.
     if (state.lastBanked > 0 && state.time < state.lastBankedUntil && !state.inBand) {
       frozen = true;
       break;
     }
-    const depth = depthMeters(state.ship, ember);
+    const depth = depthMeters(state.ship, verdant);
     let move;
     if (phase === 'descend') {
       // Radial descent (75 u/s — fast enough to limit heat, slow
@@ -315,21 +347,36 @@ export function stageShot3(game) {
       move = seekPoint(state, hx, hy, 75);
       if (move.arrived) phase = 'hold';
     } else if (phase === 'hold') {
-      // Leave as soon as the haul is bankable (pending >= 450) or heat
-      // says go — lingering deep only buys eject risk, not score.
-      if (state.ship.pendingFuel >= 450 || state.ship.heat > 55) phase = 'exit';
+      // Leave as soon as the haul is bankable (pending >= 350) or heat
+      // says go — lingering deep only buys eject risk, not score, and
+      // a bigger haul would clip against the 1000 tank cap (QC 8).
+      if (state.ship.pendingFuel >= 350 || state.ship.heat > 55) phase = 'exit';
       move = seekPoint(state, hx, hy, 40);
     } else {
       move = seekPoint(state, ex, ey, 250);
     }
+    const prevFuel = state.ship.fuel;
+    const prevBanked = state.bankedTotal;
     game.step(move.thrust, move.steer);
+    if (bankSnap === null && state.bankedTotal > prevBanked) {
+      const banked = state.bankedTotal - prevBanked;
+      // Floats, 1 decimal — floor math would hide up to ~1 fuel of
+      // clip (QC measured the R2 clip in floats: 274.4 + 893.3).
+      bankSnap = {
+        fuelBeforeBank: +prevFuel.toFixed(1), banked,
+        fuelAfterBank: +state.ship.fuel.toFixed(1),
+        clipped: Math.max(0, +(prevFuel + banked - tankCapacity(state)).toFixed(1)),
+      };
+    }
     if (state.phase !== 'play') break;
   }
   const ok = frozen && state.lastBanked > 0;
   return {
-    steps, depth: depthMeters(state.ship, ember), frozen: ok,
+    steps, depth: depthMeters(state.ship, verdant), frozen: ok,
     heat: state.ship.heat, banked: state.lastBanked, atlas: state.atlas,
     score: state.score, relics: state.relics, fuel: Math.floor(state.ship.fuel),
+    planet: 'Verdant',
+    ...(bankSnap ?? {}),
     ...(ok ? {} : { error: `bank never landed (phase ${state.phase}, pending ${Math.floor(state.ship.pendingFuel)}, heat ${state.ship.heat.toFixed(1)})` }),
   };
 }

@@ -6,7 +6,7 @@
 // survey writes one line to the discovery log with a sim-time stamp; the HUD
 // shows the last four. Pure logic — no DOM — so probes can run it in Node.
 
-import { SCAN_FUEL, recomputeScore } from './2-skim.js';
+import { SCAN_FUEL, recomputeScore, UPGRADE_COSTS } from './2-skim.js';
 
 export const SCAN_RANGE = 120;
 
@@ -64,8 +64,18 @@ export function scanSite(state, planet, site) {
   logDiscovery(state, `Surveyed ${site.name}: ${finding} +${site.data} data`);
   if (site.relic) {
     state.relics += 1;
-    logDiscovery(state, `Relic found at ${site.name} (${state.relics}/40)`);
-    state.popup = `RELIC ${state.relics}/40 — ${site.name}`;
+    // R2 fix (finding 5, same class): the counter is relics FOUND out
+    // of 40 — not relics HELD, which drops when upgrades are bought
+    // (held + spent = found; in the shots nothing is bought, so the
+    // staged log lines read identically).
+    let spent = 0;
+    for (const track of ['scoop', 'shield', 'tank']) {
+      const tier = state.upgrades?.[track] ?? 0;
+      for (let t = 0; t < tier; t += 1) spent += UPGRADE_COSTS[t];
+    }
+    const found = state.relics + spent;
+    logDiscovery(state, `Relic found at ${site.name} (${found}/40)`);
+    state.popup = `RELIC ${found}/40 — ${site.name}`;
     state.popupUntil = state.time + 2.4;
   }
   recomputeScore(state);

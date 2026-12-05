@@ -238,9 +238,9 @@ function wrap(v, size) {
 /** Draw the deep-space backdrop: gradient sky, nebula wash, star layers. */
 function drawBackdrop(ctx, world, cam, time) {
   const sky = ctx.createLinearGradient(0, 0, VIEW_W, VIEW_H);
-  sky.addColorStop(0, '#241640');
-  sky.addColorStop(0.5, '#1a1033');
-  sky.addColorStop(1, '#0b0618');
+  sky.addColorStop(0, '#38266a');
+  sky.addColorStop(0.5, '#2a1e52');
+  sky.addColorStop(1, '#1a1032');
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
 
@@ -259,7 +259,7 @@ function drawBackdrop(ctx, world, cam, time) {
     const sx = wrap(fw.ax * VIEW_W - cam.x * 0.06 + fw.r, VIEW_W + fw.r * 2) - fw.r;
     const sy = wrap(fw.ay * VIEW_H - cam.y * 0.06 + fw.r, VIEW_H + fw.r * 2) - fw.r;
     const glow = ctx.createRadialGradient(sx, sy, fw.r * 0.4, sx, sy, fw.r * 2.1);
-    glow.addColorStop(0, fw.atmo + '66');
+    glow.addColorStop(0, fw.atmo + '99');
     glow.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = glow;
     ctx.beginPath();
@@ -361,14 +361,17 @@ function drawBackdrop(ctx, world, cam, time) {
 
   // Nebula blobs (parallax 0.3): big soft colour washes. M3: the
   // world-gen alpha (0.15–0.26) was invisible on screen, so the wash
-  // is boosted at render time (x2.2, capped 0.85) and each blob is
-  // painted as 3 overlapping ellipses for texture instead of one flat
-  // disc — render-only, the world hash never moves.
+  // is boosted at render time (x4.5, capped 0.85 — R2 fix, was x2.2)
+  // and each blob is painted as 3 overlapping ellipses for texture
+  // instead of one flat disc — render-only, the world hash never moves.
+  // The reference sits ~3x brighter than the R2 frames (mean L 119.6
+  // vs 42.7 cover); the wash is the cheapest honest lift: same seeded
+  // blobs, more presence.
   for (const nb of world.nebulae) {
     const sx = nb.x - cam.x * 0.3 + VIEW_W / 2;
     const sy = nb.y - cam.y * 0.3 + VIEW_H / 2;
     if (sx < -nb.r || sx > VIEW_W + nb.r || sy < -nb.r || sy > VIEW_H + nb.r) continue;
-    const a = Math.min(0.85, nb.a * 2.2);
+    const a = Math.min(0.85, nb.a * 4.5);
     for (const [ox, oy, rr, aa] of [[0, 0, 1, 1], [-0.35, 0.2, 0.62, 0.8], [0.3, -0.25, 0.55, 0.7]]) {
       const grad = ctx.createRadialGradient(sx + ox * nb.r, sy + oy * nb.r, 0, sx + ox * nb.r, sy + oy * nb.r, nb.r * rr);
       grad.addColorStop(0, nb.color);

@@ -470,7 +470,43 @@ top 200). R2 cutoff 6 Dec 00:00 UTC. Architecture stayed 2D-polish
 | Captures | all 4 shots 2× byte-identical, 0 console errors; sizes 110,154 / 70,348 / 106,363 / 96,373 B (all ≤256 KiB) |
 | Cover flat-dark, right side | **4.8%** (was ~40% at QC2); shot 3: 8.8%; shot 2 chart 80% (opaque chart bg by design); shot 4 win 59.3% (0.52 overlay over dark space — world visible around the panel) |
 | `game/` size | 147,319 B (was 134,694 B), 11 files, `index.html` 1,247 B |
-| 300 px readability | shot 1: title + 279/4/96/2/40/618 read; shot 2: title + 12-world system map read, labels blur (full-res only); shot 3: "BANK IT AT THE RIM / BANKED +893 FUEL" + 1000 read clearest; shot 4: "ATLAS COMPLETE" + 918/96/96/13848 read |
+| 300 px readability | shot 1: title + 279/4/96/2/40/618 read; shot 2: title + 12-world system map read, labels blur (full-res only); shot 3: "BANK IT AT THE RIM / BANKED +893 FUEL" + 1000 read clearest; shot 4: "ATLAS COMPLETE" reads, proof lines visible as text but digits NOT legible one by one at 300 px — they read at full size / 768×480 (QC correction, 5 Dec — the R2 wording "918/96/96/13848 read" overclaimed) |
+
+## R2 fix round (5 Dec 2026, ~14:05–15:30 WIB) — Red Team REVISION REQUIRED + QC findings 8 + docs note
+
+Red Team verdict on the R2 build: REVISION REQUIRED (findings 1–7, all
+evidenced). Independent QC verified findings 1–7 from its own
+observation, added finding 8 (fuel clip) + a docs correction, and
+re-verified the foundation (probes 36/36 twice, determinism 2×
+byte-identical + sha256-identical to committed files, verify-live 6/6,
+all gates, vendor byte-identical). Fixer round — every finding below
+fixed, re-captured, re-verified; no kit-check / bundle / submit in this
+round (coordinator).
+
+| Finding | Fix | Measured |
+|---|---|---|
+| 1 HIGH — shot 3 banner/popup collide (banner ends y208, popup glyph tops ~202, orange border through "BANKED +893 FUEL") | Banner y156→148 (box 147–201), popup baseline 224→242, banner text y191→183 | Pixel check: banner borders rows 147–148 + 199–200, popup cyan glyphs y219–243, **18 px clear gap**; zoomed crop + 300 px: two separate lines, no slicing |
+| 2 HIGH — shot 2 dead at 300 px (discs 15.1–29.9 px radius = 3.5–7.0 px at 300 px, labels/legend illegible, 95.6% pixels <L30) | Compact chart, shot-only (`state.chartCompact`, drawChart): discs 2x (r 30–60 px = 7–14 px radius at 300 px), name-only labels bold 15 px, legend + hazard triangles + cost/status lines removed from the shot; live in-game chart untouched (full labels, costs, legend, 1x discs — n1 intact). Global 2x rejected: it merges Azure/Rust in the live chart | Full size: 12 textured discs, all names legible. 300 px: title + subtitle read, 12 discs read as textured worlds (not dots), names are caption-scale pills under each disc, no overlapping text blobs. Mean L 12.7→15.2, %L<30 95.6→91.8. Nit: Amber/Obsidian name pills stack 19 px apart; Azure/Rust discs touch at the edge (both readable) |
+| 3 MEDIUM — shots 1/3 near-duplicates (59.1% pixels differ <10, mean abs diff 19.1) | Shot 3 re-staged on VERDANT (grade 2, green): real course Ember→Verdant (24 fuel, 2831 u), 4 Verdant surveys, 30 m dive, bank | Pixel diff 1v3: mean abs diff **19.1→28.1**, %<10 **62.4%→41.7%**. Shot 3 now: green planet, different bearing/framing, log "Course set → Arrived at Verdant → Verdant Flats/Spire/Hollow/Shelf → Banked +757" |
+| 4 MEDIUM — palette 3–9x darker than reference (mean L cover 42.7 / chart 12.7 / heat 41.2 / win 21.2 vs ref 119.6) | Sky stops lifted (#241640→#38266a, #1a1033→#2a1e52, #0b0618→#1a1032), nebula wash ×2.2→×4.5 (cap 0.85), far-world glow alpha 66→99, chart wash 0.20→0.32 (compact) | Mean L: cover **42.7→48.0**, chart 12.7→15.2, win 21.2→22.4; cover %L<30 52.1→40.9, right-flat 4.8%→0%. Shot 3 **41.2→39.0** (framing effect of the Verdant restage — darker green planet + different sky region — not a lift failure; same lift applied). PARTIAL: still ~2.5x darker than the reference; closing the gap needs a re-skin, out of scope in this window (genre constraint, as noted in R2) |
+| 5 LOW — shot 4 HUD still "RELICS 4/40" | HUD label "RELICS"→"RELICS HELD", value held only (no denominator); chart subtitle + upgrades title also "RELICS n HELD" | Shot 3 HUD reads "RELICS HELD 1"; win screen already explicit ("4 HELD / 40 FOUND (36 SPENT)") |
+| 6 LOW — shot 3 "HOT — BANK SOON" next to "BANKED +893" | Heat advice suppressed while the bank banner is live → shows "BANKED ✓"; docstring "dive to 57 m" fixed (now Verdant 30 m) | Shot 3 full size: HEAT 57° + "BANKED ✓" beside FUEL "BANKED +757" |
+| 7 OPEN — shot 3 fuel reads exactly 1000/1000, pre-bank fuel unknown | `bankSnap` in stageShot3: fuel-before-bank + banked + clipped measured in floats (1 decimal) every run, returned in `__shotReport`, asserted by the probe | **R2 Ember staging: fuel-before-bank 274.0, banked +893 → 1167 vs cap 1000, clipped 167** — confirmed (QC independently measured 274.4 + 893.3 = 1167.7, clip ~167.7). See finding 8 for the fix |
+| 8 LOW (QC) — ~167.7 fuel silently clipped in the R2 bank | STAGING FIX (preferred option): Verdant dive sized to fit the tank — 30 m dive, hold leaves at pending ≥350 — so the haul lands whole; no clip to disclose | **New staging: fuel-before-bank 243.0, banked +757, 243.0+757=1000.0, clipped 0.0** (≤0.1 thrust-burn tolerance in the bank step). Score 721 = data 596 + floor(757/10)=75 + relics 1×50. Old R2 clip recorded honestly above — the R2 numbers (+893, 707) were real (bankedTotal counts the full haul) but the tank only rose +726 |
+| DOCS (QC) — PROGRESS.md overclaimed 300 px win-screen digits | Wording corrected in the R2 table above (this section) | Shot 4 at 300 px: "ATLAS COMPLETE" reads; proof lines visible as text, digits not individually legible (read at full size / 768×480) |
+
+| Item | Measured (fix round) |
+|---|---|
+| Shot 1 (`?shot=1`) | frozen, 1380 steps, depth 26.01 m, +312 FUEL/s, pending 339, heat 28, hull 100, atlas 4/96, relics 2, score 618, data 518 — unchanged (render lift only) |
+| Shot 2 (`?shot=2`) | frozen, 1066 steps, `chartOpen:true`, `chartCompact:true`, atlas 4/96, score 618, relics 2; compact chart: 2x textured discs, name-only labels |
+| Shot 3 (`?shot=3`, BANK on Verdant) | frozen, 1944 steps, BANKED +757, heat 57.1, hull 100, atlas 4/96, score 721, data 596, banked 757, relics 1, fuel 1000/1000 (before bank 243.0, clipped 0.0), banner "BANK IT AT THE RIM", popup "BANKED +757 FUEL", HEAT "BANKED ✓" |
+| Shot 4 (`?shot=4`) | frozen, 43080 steps, win, atlas 96/96, score 13848, data 13215, banked 4333, relics 4 held / 40 found (36 spent), fuel 918, hull 100, time 718 s — unchanged |
+| Probes | **36/36 PASS** (`node probes/probe.mjs`) — shot-2 probe now asserts compact chart, shot-3 probe asserts Verdant + clipped ≤0.1 + Verdant log lines; world hash still 51664ad0 |
+| Verify-live | **6/6 PASS** (`node probes/verify-live.mjs`, server 8123) — N1-60 idle hull 100, WIN live ?shot=4 grade S 13848, LOSE-H hull 0, LOSE-S stranded, UPGR buy T1+T2 / T3 refuses, COLL minDist ≥ radius; 0 console errors |
+| Captures | all 4 shots 2× byte-identical, 0 console errors; sizes 109,140 / 59,411 / 95,750 / 96,605 B (all ≤256 KiB) |
+| `game/` size | 152,372 B, 11 files, `index.html` 1,247 B |
+| 300 px readability (re-checked) | shot 1: title + big numbers read; shot 2: title + subtitle + 12 textured discs read, names caption-scale; shot 3: "BANK IT AT THE RIM" / "BANKED +757 FUEL" two clean lines + 1000/721 read; shot 4: "ATLAS COMPLETE" reads, proof digits full-size only (see docs note) |
+| Remaining defects (honest) | Palette still ~2.5x darker than reference (finding 4 partial — re-skin out of scope). Chart: Amber/Obsidian name pills stack 19 px apart; Azure/Rust discs touch at the edge (both readable, full size + 300 px). Shot 3 bank lands exactly at the cap (243.0+757=1000.0) — clipped 0.0, but zero margin; any restage must re-check the snapshot. Blind panel still not run (coordinator / defer — no independent-judge tooling). Dossier stale (coordinator rebuilds; R1 dossier sha `82ace6db…` predates R2 + this round) |
 
 ## Bugs found and fixed in R2
 
