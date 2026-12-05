@@ -154,8 +154,9 @@ Win: ATLAS COMPLETE (96/96) at the Far Light. Lose: hull 0 or stranded.
   planet's name — they flip above their disc when the space below is
   blocked, and slide sideways when a pill would paint over a
   neighbour's name.
-- **Gate visual §4.6 (final cover vs the user's reference): 10/10
-  on the letter of the criteria** (QC2: 4/10), with three honest
+- **Gate visual §4.6 (final cover vs the user's reference): QC3 7/10,
+  Red Team 5/10** (QC2: 4/10; the builder's own 10/10 on the letter of
+  the criteria was not upheld by independent review), with three honest
   weaknesses in PROGRESS.md — the far-world disc is smooth, the ship
   is small next to the reference character, the right third is sparse
   starfield. Blind panel was not run (single-agent session).

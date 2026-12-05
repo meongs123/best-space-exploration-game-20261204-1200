@@ -134,10 +134,12 @@ the shop screen says so on every row.
 - Screenshots (all 1280×720, ≤256 KiB, each captured 2× byte-identical):
   `1-cover-skim.jpg` (91,466 B), `2-chart.jpg` (63,705 B),
   `3-heat.jpg` (92,848 B), `4-win.jpg` (64,472 B).
-- Gate visual §4.6 (PLAYBOOK-AAA): **10/10 on the letter of the
-  criteria** (see PROGRESS.md for the honest per-criterion notes —
-  the far-world disc is smooth, the ship is small vs the reference
-  character, the right third is sparse starfield, not dense content).
+- Gate visual §4.6 (PLAYBOOK-AAA): **QC3 7/10, Red Team 5/10** —
+  the builder's own 10/10 on the letter of the criteria was not
+  upheld by independent review (see PROGRESS.md for the honest
+  per-criterion notes — the far-world disc is smooth, the ship is
+  small vs the reference character, the right third is sparse
+  starfield, not dense content).
   Blind panel: **not run** — single-agent session, no independent
   panel available; the side-by-side score is the builder's own.
 - **Sound (WebAudio blips).** Bank chime (two notes), heat alarm
@@ -148,11 +150,13 @@ the shop screen says so on every row.
   change). The AudioContext is created lazily on first input and
   every call is guarded — a blocked context just means silence,
   never a console error. No mute key yet.
-- Known gaps (honest): a depth-26 dive from a moving ship
-  overshoots to ~36 m (momentum); a first-time player who dives deep
+- Known gaps (honest): a depth-26 dive from a moving ship reaches
+  33.6–36.2 m on the QC2 pattern, 18.9–20.2 m on the fast-exit
+  pattern, and settles at 41.2 m (+58%) with 2/2 EJECT on the
+  wait-for-settle pattern; a first-time player who dives deep
   and dawdles ejects — the hook's risk/reward, by design.
-- `game/` 134.674 B (≤48 MiB), `index.html` 1,247 B (≤1 MiB),
-  dossier 556,172 B, 2 runs byte-identical.
+- `game/` 134.694 B (≤48 MiB), `index.html` 1,247 B (≤1 MiB),
+  dossier 556,192 B (sha `82ace6db…`), 2 runs byte-identical.
 
 ## Tahap 1 status (4 Des 2026, ~19:10–20:15 WIB)
 
@@ -185,7 +189,7 @@ The world is generated from seed **20261204** with a mulberry32 generator; the s
 
 ## Play
 
-Serve `game/` with any static server (`node serve.ts`, then open http://localhost:8080) and play in desktop Chrome. Screenshots live in `screenshots/`; shot scenes are driven by `?shot=N` with `window.__shotReady`. Hand-in check: `mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts` writes `out/dossier.json` (verified 5 Des: 556,172 bytes, two runs byte-identical).
+Serve `game/` with any static server (`node serve.ts`, then open http://localhost:8080) and play in desktop Chrome. Screenshots live in `screenshots/`; shot scenes are driven by `?shot=N` with `window.__shotReady`. Hand-in check: `mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts` writes `out/dossier.json` (verified 5 Des: 556,192 bytes, sha `82ace6db5249444c0d55db2f774591b07ca5293e0d1d6e322b50dde36fc51398`, two runs byte-identical).
 
 ## Files
 

@@ -224,7 +224,7 @@ Anchor kit init: `makefun anchor 9e00735431ed6aebe70ef0e40dbb3edaecc685c4 round 
 6. Site labels painted under the HUD strip; Far Light minimap label
    clipped at the box edge; favicon 404. All fixed.
 
-## Known defects (Tahap 2, honest)
+## Known defects (Tahap 2, honest) — ARCHIVED — superseded by Tahap 3
 
 - **Win still unreachable.** Atlas caps at 24/96 (3 charted worlds × 8
   sites); the win trigger needs 96/96. The full 12-world atlas, the
@@ -319,7 +319,7 @@ Anchor kit init: `makefun anchor 9e00735431ed6aebe70ef0e40dbb3edaecc685c4 round 
 | N1 idle 60 s live (verify-live) | maxDepth 0, maxHeat 0, hull 100, pending 0 |
 | N2 click-reject live (live-repro) | rejected=true, maxDepth 0, ejects 0, hull 100, banner `TOO DEEP FOR AUTOPILOT — FLY MANUALLY (WASD)` |
 | N2 forced dive-90 live (live-repro) | exactly 1 eject, hull 100 → 85, waypoint cleared, no re-dive; maxDepth 76.8, maxHeat 91 |
-| N3 live (live-repro, 3 runs, moving ship ~410–428 u/s) | **maxDepth 33.6 / 35.3 / 36.2 m, banked +808 / +881 / +928, hull 100, 0 ejects** — correction of the Tahap 2 claim "dive order holds depth max <35 m": the Node probe (still ship) holds <35 m, but a live dive from a moving ship overshoots to ~36 m on momentum. The old "3/3 CLEAN" stands (3/3 bank clean, hull 100), with these measured numbers attached. |
+| N3 live (live-repro, 3 runs, moving ship ~410–428 u/s) | QC2 pattern: **maxDepth 33.6 / 35.3 / 36.2 m, banked +808 / +881 / +928, hull 100, 0 ejects** — correction of the Tahap 2 claim "dive order holds depth max <35 m": the Node probe (still ship) holds <35 m, but a live dive from a moving ship overshoots on momentum. Honest per-pattern numbers: fast-exit pattern maxDepth 18.9–20.2 m; QC2 pattern 33.6–36.2 m; wait-for-settle pattern settles at **41.2 m (+58% vs the 26 m order) with 2/2 EJECT**. No single range describes the dive — the outcome depends on the exit pattern. The old "3/3 CLEAN" stands for the QC2 pattern only (3/3 bank clean, hull 100), with these measured numbers attached. |
 | Upgrades (probe) | Scoop T1/T2/T3 skim 390/468/546 per s at 26 m (base 312); Shield T1/T2/T3 eject at heat 125/150/175; Tank T1/T2/T3 bank caps 1250/1500/1750; costs 2/4/6 relics; unaffordable buy spends nothing |
 | Upgrades live (verify-live) | U opens the shop; Digit1 buys Scoop T1 (relics 6 → 4) then T2 (4 → 0); T3 refuses, banner `NEED 6 RELICS FOR Scoop TIER 3 — SCAN SITES WITH ◆` |
 | Collision (probe) | centre teleport pushes out to exactly radius 420 u, hull 100 → 95, collisions 1; full-thrust approach minDist 420.0 ≥ surface 420, hull 95 |
@@ -335,8 +335,8 @@ Anchor kit init: `makefun anchor 9e00735431ed6aebe70ef0e40dbb3edaecc685c4 round 
 | Shot 3 (`?shot=3`) | frozen, 521 steps, depth 57.05 m, heat 90.62, pending 1087.4, hull 100 |
 | Shot 4 (`?shot=4`) | frozen, 43,080 steps, **phase win, atlas 96/96, score 13,848**, grade S, fuel 918, hull 100 |
 | Screenshots | `1-cover-skim.jpg` **91,466 B** (sha `73860e07…`); `2-chart.jpg` **63,705 B** (sha `33978831…`); `3-heat.jpg` **92,848 B** (sha `900ae854…`); `4-win.jpg` **64,472 B** (sha `6b5c6bdf…`) — all 1280×720, ≤256 KiB, each captured 2× byte-identical |
-| `game/` size | 134.674 B (≤48 MiB), `index.html` 1,247 B (≤1 MiB) |
-| `main.ts` dossier run | exit 0, `dossier.json` **556,172 bytes**; **2 runs byte-identical** (output trees identical) |
+| `game/` size | 134.694 B (≤48 MiB), `index.html` 1,247 B (≤1 MiB) |
+| `main.ts` dossier run | exit 0, `dossier.json` **556,192 bytes** (sha `82ace6db5249444c0d55db2f774591b07ca5293e0d1d6e322b50dde36fc51398`); **2 runs byte-identical** (output trees identical) |
 | Console errors, all live runs + all shots | **0** |
 
 ## Probe results (Tahap 3, new probes — all PASS)
@@ -405,7 +405,9 @@ Scored honestly, criterion by criterion, against the final cover
 | 9 | Keterbacaan 768×480 | **LOLOS** | Headline 30 px; 4 HUD panels distinct, no overlap |
 | 10 | Satu arah seni | **LOLOS** | One palette (deep purple / orange rim / teal fuel / warm hull), one light direction, one soft-shaded vector style |
 
-**Score: 10/10 on the letter of the criteria** (QC2: 4/10) — with
+**Score: QC3 7/10, Red Team 5/10** (QC2: 4/10; the builder's own
+10/10 on the letter of the criteria was not upheld by independent
+review) — with
 three honest weaknesses recorded above (#2 far-world flat, #4 ship
 small, #5 right third sparse). The cover is no longer flat/boxy/empty
 by any measured criterion, but it is still visibly thinner than the
@@ -426,11 +428,14 @@ should run the blind panel before submit.
   blips are short and quiet (gain ≤ 0.12), so this is polish, not a
   defect in play.
 - **Dive overshoot from a moving ship.** A depth-26 order from a
-  moving ship (~420 u/s) reaches 33.6–36.2 m before settling — the
-  waypoint controller brakes, but momentum carries the ship ~10 m
-  deeper than ordered. From a still ship it holds <35 m. The overshoot
-  is within the heat budget (a prompt exit banks clean, hull 100), so
-  it is a feel/precision note, not a failure.
+  moving ship (~420 u/s) reaches 33.6–36.2 m on the QC2 pattern and
+  18.9–20.2 m on the fast-exit pattern; the wait-for-settle pattern
+  settles at 41.2 m (+58% vs the order) with 2/2 EJECT. The waypoint
+  controller brakes, but momentum carries the ship deeper than
+  ordered. From a still ship it holds <35 m. The overshoot is within
+  the heat budget on the QC2 pattern (a prompt exit banks clean,
+  hull 100), so it is a feel/precision note there — but waiting for
+  the ship to settle ejects, which is a real risk, not just a note.
 - **First-time players will eject.** A deep dive left unexited, or a
   dive ordered past 45 m flown manually, ejects — the hook's
   risk/reward working as designed. The game teaches it by doing it
