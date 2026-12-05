@@ -453,3 +453,53 @@ this single-agent session). Remaining before submit: QC3 review, Red
 Team attack report, blind panel (item 12 remainder), kit check,
 bundle, submit — coordinator's scope, ~4 h to the 13:00 WIB Round 1
 cutoff.
+
+## R2 iteration (5 Dec 2026, ~13:45–13:55 WIB) — user order "Iterasi dong"
+
+R1 result: rank 431/8,971, score 68.33% (pay line top 50, final cut
+top 200). R2 cutoff 6 Dec 00:00 UTC. Architecture stayed 2D-polish
+(full 3D deferred — cannot safely hit the R2 cutoff).
+
+| Item | Measured |
+|---|---|
+| Shot 1 (`?shot=1`) | frozen, 1380 steps, depth 26.01 m, +312 FUEL/s, pending 339, heat 28, hull 100, atlas 4/96, relics 2/40, score 618, data 518, banked 0, log 6 entries (HUD shows 4: Vent +118, Relic 1/40, Ridge +126, Relic 2/40) |
+| Shot 2 (`?shot=2`) | frozen, 1066 steps, `chartOpen:true`, atlas 4/96, score 618, relics 2/40; chart: baked textured planets, route lanes, grade 7+ hazard triangles, legend, opaque starfield bg |
+| Shot 3 (`?shot=3`, BANK moment) | frozen, 1422 steps, BANKED +893, heat 74.1, hull 100, atlas 4/96, score 707, fuel 1000/1000, banner "BANK IT AT THE RIM", popup "BANKED +893 FUEL" |
+| Shot 4 (`?shot=4`) | frozen, 43080 steps, win, atlas 96/96, score 13848, data 13215, banked 4333, relics 4 held / 40 found (36 spent), fuel 918, hull 100, time 718 s — unchanged from R1 |
+| Probes | **36/36 PASS** (`node probes/probe.mjs`) — 33 kept + 3 new R2 shot probes; world hash still 51664ad0 |
+| Captures | all 4 shots 2× byte-identical, 0 console errors; sizes 110,154 / 70,348 / 106,363 / 96,373 B (all ≤256 KiB) |
+| Cover flat-dark, right side | **4.8%** (was ~40% at QC2); shot 3: 8.8%; shot 2 chart 80% (opaque chart bg by design); shot 4 win 59.3% (0.52 overlay over dark space — world visible around the panel) |
+| `game/` size | 147,319 B (was 134,694 B), 11 files, `index.html` 1,247 B |
+| 300 px readability | shot 1: title + 279/4/96/2/40/618 read; shot 2: title + 12-world system map read, labels blur (full-res only); shot 3: "BANK IT AT THE RIM / BANKED +893 FUEL" + 1000 read clearest; shot 4: "ATLAS COMPLETE" + 918/96/96/13848 read |
+
+## Bugs found and fixed in R2
+
+1. **57 m bank dive ejects.** Shot 3 first staged at 57 m: descent
+   alone lands heat ~90, and the climb out adds ~25 more — eject
+   before the rim (hull 85 in the probe). Heat budget is descent +
+   climb, not descent alone. Fixed: 35 m dive at 75 u/s, exit on
+   pending ≥450 or heat >55 — banks +893 at heat 74.1, hull 100.
+2. **Cover hover overshoots 26 m and ejects.** The hold controller
+   plunges to 36 m (nose must turn ~180° while gravity pulls inward)
+   and never sits in the 26.00 m freeze window; the first R2 cover
+   capture showed hull 85 and "EJECTED — lost 1202 pending fuel" in
+   the discovery log. Fixed with a two-leg descent (fast 55 u/s to
+   the 20 m point, slow 12 u/s through 26 m — 0.07 m/step, smaller
+   than the 0.083 m freeze window, so the crossing is guaranteed to
+   be caught) + a depth-32 abort guard (climb out, cool, re-descend;
+   never ride a failed hover to 100). Final cover freezes on the
+   first dive, 1380 steps, hull 100.
+3. **Cover log buried by retry banks.** Before fix 2, four cool
+   cycles banked ~850–1000 each, so the HUD's last-4 log showed four
+   "Banked" lines and no named survey. Fixed by fix 2 (no cool
+   cycles before the freeze): the log now shows the 4 prescan survey
+   lines (Vent +118, Relic 1/40, Ridge +126, Relic 2/40).
+4. **Chart ghosting + flat planets.** R1 chart fill was 0.95 alpha —
+   the HUD title bled through the top-left corner — and discs were
+   flat `p.base` fills. Fixed: fully opaque background + seeded
+   starfield/nebula wash, baked textured sprites, route lanes, hazard
+   triangles, legend.
+5. **Win screen "RELICS 4/40" misread.** The count was real (40
+   found, 36 spent on 9 upgrade tiers, 4 held) but read as "only 4
+   found". Fixed: the line now states held/found/spent, and the
+   overlay is 0.52 + a text panel so the world stays visible.

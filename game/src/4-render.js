@@ -254,7 +254,8 @@ function drawBackdrop(ctx, world, cam, time) {
     { ax: 0.80, ay: 0.30, r: 150, base: '#7b4bb3', deep: '#2e1747', atmo: '#c58cff' },
     { ax: 0.14, ay: 0.82, r: 95, base: '#2b6cb0', deep: '#12294d', atmo: '#6ec6ff' },
   ];
-  for (const fw of farWorlds) {
+  for (let wi = 0; wi < farWorlds.length; wi += 1) {
+    const fw = farWorlds[wi];
     const sx = wrap(fw.ax * VIEW_W - cam.x * 0.06 + fw.r, VIEW_W + fw.r * 2) - fw.r;
     const sy = wrap(fw.ay * VIEW_H - cam.y * 0.06 + fw.r, VIEW_H + fw.r * 2) - fw.r;
     const glow = ctx.createRadialGradient(sx, sy, fw.r * 0.4, sx, sy, fw.r * 2.1);
@@ -271,6 +272,29 @@ function drawBackdrop(ctx, world, cam, time) {
     ctx.beginPath();
     ctx.arc(sx, sy, fw.r, 0, Math.PI * 2);
     ctx.fill();
+    // R2: far worlds are TEXTURED discs, never flat fills — seeded
+    // craters + cloud bands clipped to the disc (same bake language as
+    // the near planets), so the right-third disc reads as a world.
+    const frng = mulberry32(SEED + 9100 + wi * 131);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(sx, sy, fw.r, 0, Math.PI * 2);
+    ctx.clip();
+    for (let c = 0; c < 8; c += 1) {
+      const ca = frng() * Math.PI * 2;
+      const cd = frng() * 0.7;
+      const cr = (0.05 + frng() * 0.1) * fw.r;
+      ctx.fillStyle = 'rgba(0,0,0,0.25)';
+      ctx.beginPath();
+      ctx.arc(sx + Math.cos(ca) * cd * fw.r, sy + Math.sin(ca) * cd * fw.r, cr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (let c = 0; c < 4; c += 1) {
+      ctx.fillStyle = `rgba(255,255,255,${0.08 + frng() * 0.1})`;
+      ctx.beginPath();
+      ctx.ellipse(sx + (frng() - 0.5) * fw.r * 0.3, sy + (-0.6 + c * 0.4) * fw.r, fw.r * (0.5 + frng() * 0.5), fw.r * 0.09, (frng() - 0.5) * 0.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
     // Soft terminator on the far side + a bright rim on the lit edge.
     const night = ctx.createRadialGradient(sx + fw.r * 0.55, sy - fw.r * 0.5, fw.r * 0.2, sx - fw.r * 0.3, sy + fw.r * 0.3, fw.r * 1.3);
     night.addColorStop(0, 'rgba(8,6,20,0)');
@@ -279,6 +303,7 @@ function drawBackdrop(ctx, world, cam, time) {
     ctx.beginPath();
     ctx.arc(sx, sy, fw.r, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
     ctx.strokeStyle = fw.atmo;
     ctx.globalAlpha = 0.5;
     ctx.lineWidth = 3;
@@ -286,6 +311,52 @@ function drawBackdrop(ctx, world, cam, time) {
     ctx.arc(sx, sy, fw.r - 2, -Math.PI * 0.55, Math.PI * 0.28);
     ctx.stroke();
     ctx.globalAlpha = 1;
+  }
+
+  // R2: right-third asteroid cluster (render-only, seeded, parallax
+  // 0.45) — the cover's right third was sparse starfield; six lumpy
+  // rocks fill it so the frame reads busy edge to edge.
+  {
+    const crng = mulberry32(SEED + 7700);
+    const cluster = [];
+    for (let i = 0; i < 6; i += 1) {
+      const pts = [];
+      const n = 7 + Math.floor(crng() * 3);
+      for (let k = 0; k < n; k += 1) pts.push(0.72 + crng() * 0.5);
+      cluster.push({
+        ax: 0.70 + crng() * 0.26, ay: 0.52 + crng() * 0.38,
+        r: 16 + crng() * 30, points: pts, rot: crng() * Math.PI * 2,
+        shade: 0.75 + crng() * 0.4,
+      });
+    }
+    for (const a of cluster) {
+      const sx = wrap(a.ax * VIEW_W - cam.x * 0.45 + 60, VIEW_W + 120) - 60;
+      const sy = wrap(a.ay * VIEW_H - cam.y * 0.45 + 60, VIEW_H + 120) - 60;
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.rotate(a.rot);
+      ctx.scale(1, 0.86);
+      const cbody = ctx.createRadialGradient(-a.r * 0.3, -a.r * 0.35, a.r * 0.1, 0, 0, a.r * 1.15);
+      cbody.addColorStop(0, `rgba(214,196,170,${a.shade})`);
+      cbody.addColorStop(0.6, `rgba(138,127,112,${a.shade})`);
+      cbody.addColorStop(1, `rgba(62,54,46,${a.shade})`);
+      ctx.fillStyle = cbody;
+      ctx.beginPath();
+      for (let k = 0; k < a.points.length; k += 1) {
+        const ang = (k / a.points.length) * Math.PI * 2;
+        const rr = a.r * a.points[k];
+        const px = Math.cos(ang) * rr;
+        const py = Math.sin(ang) * rr;
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.quadraticCurveTo(Math.cos(ang - Math.PI / a.points.length) * rr * 1.05, Math.sin(ang - Math.PI / a.points.length) * rr * 1.05, px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(20,16,12,0.6)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   // Nebula blobs (parallax 0.3): big soft colour washes. M3: the
@@ -546,11 +617,15 @@ function drawShip(ctx, state, shipSprite, cam, time) {
   }
   // Thruster flame: three layered gradient teardrops, flickering with time.
   // A reverse burn fires from the bow (the ship brakes against its nose).
+  // R2: the ship sprite draws at 320 px (was 256) — the R1 cover's ship
+  // read as ~9% of the frame; the flame base (92 -> 115) and shadow
+  // (60 -> 75) scale with it. Sprite geometry is render-only: no
+  // collision or staging radius changes.
   if (state.thrusting) {
     const flick = 0.85 + 0.3 * Math.sin(time * 31) * Math.sin(time * 17);
     const dir = state.reverseThrust ? 1 : -1;
-    const bx = sx + dir * Math.cos(state.ship.angle) * 92;
-    const by = sy + dir * Math.sin(state.ship.angle) * 92;
+    const bx = sx + dir * Math.cos(state.ship.angle) * 115;
+    const by = sy + dir * Math.sin(state.ship.angle) * 115;
     const len = 52 * flick;
     ctx.save();
     ctx.translate(bx, by);
@@ -574,18 +649,18 @@ function drawShip(ctx, state, shipSprite, cam, time) {
     ctx.shadowColor = '#ff5a1a';
     ctx.shadowBlur = 14 + (state.ship.heat - 55) * 0.5;
   }
-  ctx.drawImage(shipSprite, -128, -128, 256, 256);
+  ctx.drawImage(shipSprite, -160, -160, 320, 320);
   ctx.restore();
   // Soft contact shadow under the ship.
   ctx.save();
-  ctx.translate(sx + 8, sy + 12);
+  ctx.translate(sx + 10, sy + 15);
   ctx.scale(1, 0.4);
-  const sh = ctx.createRadialGradient(0, 0, 2, 0, 0, 60);
+  const sh = ctx.createRadialGradient(0, 0, 2, 0, 0, 75);
   sh.addColorStop(0, 'rgba(0,0,0,0.30)');
   sh.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = sh;
   ctx.beginPath();
-  ctx.arc(0, 0, 60, 0, Math.PI * 2);
+  ctx.arc(0, 0, 75, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 }

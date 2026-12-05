@@ -132,8 +132,8 @@ the shop screen says so on every row.
   buy, collision). Live regression (`probes/live-repro.mjs`): N1/N2/N3
   all pass, 0 console errors.
 - Screenshots (all 1280×720, ≤256 KiB, each captured 2× byte-identical):
-  `1-cover-skim.jpg` (91,466 B), `2-chart.jpg` (63,705 B),
-  `3-heat.jpg` (92,848 B), `4-win.jpg` (64,472 B).
+  `1-cover-skim.jpg` (110,154 B), `2-chart.jpg` (70,348 B),
+  `3-heat.jpg` (106,363 B), `4-win.jpg` (96,373 B).
 - Gate visual §4.6 (PLAYBOOK-AAA): **QC3 7/10, Red Team 5/10** —
   the builder's own 10/10 on the letter of the criteria was not
   upheld by independent review (see PROGRESS.md for the honest
@@ -155,8 +155,55 @@ the shop screen says so on every row.
   pattern, and settles at 41.2 m (+58%) with 2/2 EJECT on the
   wait-for-settle pattern; a first-time player who dives deep
   and dawdles ejects — the hook's risk/reward, by design.
-- `game/` 134.694 B (≤48 MiB), `index.html` 1,247 B (≤1 MiB),
-  dossier 556,192 B (sha `82ace6db…`), 2 runs byte-identical.
+- `game/` 147,319 B (≤48 MiB), `index.html` 1,247 B (≤1 MiB).
+  Dossier NOT rebuilt in R2 (bundle/kit-check/submit out of scope for
+  the iteration task — coordinator runs `main.ts`; the R1 dossier sha
+  `82ace6db…` is stale against the R2 game/).
+
+## R2 iteration status (5 Dec 2026, ~13:45–13:55 WIB)
+
+R1 finished rank 431/8,971, score 68.33% — outside the top-200 final
+cut. Diagnosis: the game was complete but the screenshots under-sold
+it (flat chart, no BANK moment, empty log on shot 3, black win
+screen, sparse cover). R2 fixes, all from real runs, no faked numbers:
+
+- **Chart re-rendered** (`?shot=2`): planets are the baked textured
+  sprites (craters/clouds/terminator), plus survey-route lanes, grade
+  7+ hazard triangles, a legend, and an opaque starfield background
+  (no HUD ghosting). ATLAS 4/96, Ember 4/8.
+- **Shot 3 is the BANK moment** (was "heat danger"): scan 4 sites,
+  dive 35 m, climb out, freeze the instant the bank lands — banner
+  "BANK IT AT THE RIM", popup "BANKED +893 FUEL", FUEL panel
+  "BANKED +893", HEAT 74° "HOT — BANK SOON", HULL 100, ATLAS 4/96,
+  SCORE 707, 4-entry log with named finds.
+- **Win screen** (`?shot=4`): overlay 0.86 → 0.52 + text panel, so
+  the Far Light, ship and asteroids stay visible; RELICS line now
+  reads "4 HELD / 40 FOUND (36 SPENT ON UPGRADES)" — the R1 "4/40"
+  was real (36 spent on 9 upgrade tiers) but misread as "only 4
+  found". Numbers unchanged: SCORE 13848, DATA 13215, BANKED 4333.
+- **Cover densified** (`?shot=1`): ship sprite 256 → 320 px, far
+  worlds textured, 6-rock render-only cluster in the right third,
+  4 real scans before the dive — ATLAS 4/96, RELICS 2/40, SCORE 618,
+  log 4 entries (Surveyed Ember Vent +118, Relic (1/40), Surveyed
+  Ember Ridge +126, Relic (2/40)), +312 FUEL/s at DEPTH 26 m,
+  PENDING 339, HULL 100. Right-side flat-dark 4.8% (was ~40%).
+- **Probes: 36/36 PASS** (`node probes/probe.mjs`) — 33 kept + 3 new
+  R2 shot probes (shots 1–3 freeze with 4+ scans, real progress, no
+  eject). World hash still **51664ad0**. All 4 shots captured 2×
+  byte-identical, 0 console errors. 300 px check: title + big numbers
+  read on every shot; "BANK IT AT THE RIM / BANKED +893 FUEL" and
+  "ATLAS COMPLETE" read clearest.
+- **Staging hazards found and fixed during R2** (see PROGRESS.md):
+  a 57 m bank dive ejects (heat budget is descent + climb, not
+  descent alone); the cover hover overshot 26 m to 36 m and ejected
+  once (hull 85, "EJECTED" in the cover log) — fixed with a two-leg
+  descent (fast to 20 m, slow 12 u/s through 26 m, freeze guaranteed
+  to catch the window) + a depth-32 abort guard. No eject in any
+  final shot.
+- Known gaps (honest): palette stays dark purple/orange space vs the
+  bright warm reference — density/layering/texture now match the bar,
+  brightness does not (genre constraint, not re-skinned in the R2
+  window). Blind panel: **still not run** — single-agent session.
 
 ## Tahap 1 status (4 Des 2026, ~19:10–20:15 WIB)
 

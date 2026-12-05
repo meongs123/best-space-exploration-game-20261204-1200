@@ -412,6 +412,41 @@ function nodeGame() {
   return game;
 }
 
+probe('shots R2: shot 1 freezes mid-skim with 4+ scans in the log (cover progress)', () => {
+  const game = nodeGame();
+  const rep = stageShot('1', game);
+  assert.equal(rep.frozen, true, `shot 1 did not freeze: ${JSON.stringify(rep)}`);
+  assert.ok(game.state.atlas >= 4, `cover atlas ${game.state.atlas}/96 — the log must show real progress`);
+  assert.ok(game.state.log.length >= 4, `cover log has ${game.state.log.length} entries, need 4`);
+  assert.ok(game.state.score > 300, `cover score ${game.state.score} — must read non-trivial`);
+  assert.equal(game.state.ship.hull, 100, `cover hull ${game.state.ship.hull} — the staging must never eject (an EJECTED line in the cover log is a defect)`);
+  assert.ok(!game.state.log.some((e) => e.text.includes('EJECTED')), 'cover log must not contain an EJECTED line');
+  console.log(`  measured: shot 1 frozen at depth ${rep.depth.toFixed(2)} m, atlas ${rep.atlas}/96, score ${rep.score}, relics ${rep.relics}, log ${game.state.log.length} entries`);
+});
+
+probe('shots R2: shot 2 freezes with the chart open and 4+ scans', () => {
+  const game = nodeGame();
+  const rep = stageShot('2', game);
+  assert.equal(rep.frozen, true, `shot 2 did not freeze: ${JSON.stringify(rep)}`);
+  assert.equal(game.state.chartOpen, true, 'chart must be open in shot 2');
+  assert.ok(game.state.atlas >= 4, `chart atlas ${game.state.atlas}/96 — Ember must read 4/8, not 1/8`);
+  console.log(`  measured: shot 2 frozen, chart open, atlas ${rep.atlas}/96, score ${rep.score}`);
+});
+
+probe('shots R2: shot 3 freezes on the bank — BANKED +n, log 4+, heat hot', () => {
+  const game = nodeGame();
+  const rep = stageShot('3', game);
+  assert.equal(rep.frozen, true, `shot 3 did not freeze on the bank: ${JSON.stringify(rep)}`);
+  assert.ok(rep.banked > 0, `no bank landed: ${JSON.stringify(rep)}`);
+  assert.equal(game.state.banner, 'BANK IT AT THE RIM', `banner ${game.state.banner} — the bank moment must be named`);
+  assert.ok(game.state.popup && game.state.popup.startsWith('BANKED +'), `popup ${game.state.popup}`);
+  assert.ok(game.state.atlas >= 4, `bank-shot atlas ${game.state.atlas}/96 — the log must show real progress`);
+  assert.ok(game.state.log.length >= 4, `bank-shot log has ${game.state.log.length} entries, need 4`);
+  assert.ok(game.state.ship.heat > 40, `heat ${game.state.ship.heat.toFixed(1)} at the bank — the dive price must still show`);
+  assert.equal(game.state.ship.hull, 100, `hull ${game.state.ship.hull} — the bank staging must never eject`);
+  console.log(`  measured: shot 3 BANKED +${rep.banked} fuel, heat ${game.state.ship.heat.toFixed(1)}, atlas ${rep.atlas}/96, score ${rep.score}, fuel ${rep.fuel}`);
+});
+
 probe('mission: full playthrough wins — ATLAS COMPLETE 96/96 at the Far Light', () => {
   const game = nodeGame();
   const rep = stageShot('4', game);

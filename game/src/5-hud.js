@@ -6,11 +6,15 @@
 // fuel grade, the seed, a 4-line discovery log with timestamps, and a small
 // star-chart minimap. Canvas 2D only, no DOM.
 
-import { VIEW_W, VIEW_H } from './4-render.js';
+import { VIEW_W, VIEW_H, bakePlanetSprite } from './4-render.js';
 import { depthMeters, skimRates, gradeMultiplier, travelCostFor, isCharted, TANK_MAX, HEAT_MAX, heatCapacity, tankCapacity, UPGRADE_NAMES, UPGRADE_COSTS, UPGRADE_MAX_TIER, upgradeCost } from './2-skim.js';
-import { SEED } from './1-world.js';
+import { SEED, mulberry32 } from './1-world.js';
 
 const TITLE = 'RIMLIGHT: skim the rim — dip deeper, scoop more fuel, pay in heat, bank it at the Far Light — 12 worlds, 96 survey sites, 8 fuel grades, 40 relics';
+
+// R2: lazily baked chart planet sprites, one per planet index — the
+// star chart draws the textured baker output, never flat fills.
+const chartSprites = new Map();
 
 function panel(ctx, x, y, w, h, alpha) {
   // m3: HUD panels are fully opaque — no rings or stars may show through
@@ -358,8 +362,33 @@ export function chartLabels(world, state) {
 }
 
 export function drawChart(ctx, world, state) {
-  ctx.fillStyle = 'rgba(8,5,18,0.95)';
+  // R2: the chart background is FULLY OPAQUE — the R1 0.95 fill let the
+  // HUD title and panels ghost through the top-left corner. A seeded
+  // starfield + two nebula washes give it texture instead of flat black.
+  ctx.fillStyle = 'rgb(8,5,18)';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  {
+    const srng = mulberry32(SEED + 3300);
+    for (let i = 0; i < 110; i += 1) {
+      ctx.globalAlpha = 0.25 + srng() * 0.6;
+      ctx.fillStyle = srng() < 0.3 ? '#ffd9a0' : '#e8f2ff';
+      ctx.beginPath();
+      ctx.arc(srng() * VIEW_W, srng() * VIEW_H, 0.7 + srng() * 1.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    for (const [nx, ny, nr, col] of [[0.18, 0.72, 260, '#b04a8a'], [0.86, 0.68, 300, '#2b6cb0']]) {
+      const ng = ctx.createRadialGradient(nx * VIEW_W, ny * VIEW_H, 0, nx * VIEW_W, ny * VIEW_H, nr);
+      ng.addColorStop(0, col);
+      ng.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.globalAlpha = 0.20;
+      ctx.fillStyle = ng;
+      ctx.beginPath();
+      ctx.arc(nx * VIEW_W, ny * VIEW_H, nr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
   ctx.fillStyle = '#ffd76a';
   ctx.font = 'bold 30px sans-serif';
   ctx.textAlign = 'center';
@@ -367,9 +396,47 @@ export function drawChart(ctx, world, state) {
   ctx.fillStyle = '#e8f2ff';
   ctx.font = '16px sans-serif';
   ctx.fillText(`ATLAS ${state.atlas}/96  ·  RELICS ${state.relics}/40  ·  click a planet to plot a course there (M to close, U for upgrades)`, VIEW_W / 2, 88);
+  // Legend, top-left under the title: what the marks mean. Opaque pill,
+  // clear of every planet label (top strip y 100-124 is empty).
+  ctx.fillStyle = 'rgba(8,5,18,0.92)';
+  ctx.beginPath();
+  ctx.roundRect(12, 100, 668, 24, 6);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,154,60,0.35)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.fillStyle = '#e8f2ff';
+  ctx.font = '12px sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText('— survey route   ·   ▲ grade 7+ deep world   ·   white ring = current world   ·   dashed ring = course set', 22, 116);
+  // Survey-route lanes: dashed lines joining the worlds in atlas order,
+  // so the chart reads as a system (a route), not a scatter of dots.
+  // The leg out of the current world draws brighter; a plotted course
+  // leg draws gold.
+  const layout0 = chartLayout(world);
+  const routePos = (p) => ({ x: layout0.cx + p.x * layout0.scale, y: layout0.cy + p.y * layout0.scale });
+  ctx.save();
+  ctx.setLineDash([7, 7]);
+  for (let i = 0; i < world.planets.length - 1; i += 1) {
+    const a = routePos(world.planets[i]);
+    const b = routePos(world.planets[i + 1]);
+    const isCourse = state.travelTarget === i + 1 && i === state.currentPlanet;
+    const isCurrent = i === state.currentPlanet || i + 1 === state.currentPlanet;
+    ctx.strokeStyle = isCourse ? 'rgba(255,215,106,0.85)' : isCurrent ? 'rgba(46,196,182,0.65)' : 'rgba(46,196,182,0.28)';
+    ctx.lineWidth = isCourse || isCurrent ? 2 : 1.5;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+  }
+  ctx.restore();
   // Two passes: all discs first, then all labels — so no planet's disc
   // is ever painted over a neighbour's name or cost line (Azure's
   // "0/8 sites" was hidden behind Rust's disc in the first capture).
+  // R2: discs are the BAKED TEXTURED planet sprites (craters, clouds,
+  // terminator — the same baker as the in-flight planet), scaled down,
+  // never flat `p.base` fills. Sprites bake lazily once and are cached
+  // by planet index; the bake is seeded, so the chart is deterministic.
   for (const p of world.planets) {
     const pos = chartPlanetPos(world, p);
     const px = pos.x;
@@ -382,10 +449,31 @@ export function drawChart(ctx, world, state) {
     ctx.beginPath();
     ctx.arc(px, py, r * 2, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = p.base;
+    if (!chartSprites.has(p.index)) chartSprites.set(p.index, bakePlanetSprite(p));
+    const spr = chartSprites.get(p.index);
+    // The baked sprite is (R+26)*2 wide with the disc radius R inside,
+    // so the destination half-size is r*(R+26)/R for a disc of radius r.
+    const half = r * (p.radius + 26) / p.radius;
+    ctx.drawImage(spr, px - half, py - half, half * 2, half * 2);
+    // Atmosphere ring on the disc edge.
+    ctx.strokeStyle = p.atmo;
+    ctx.globalAlpha = 0.7;
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(px, py, r, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.arc(px, py, r + 2, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    // Hazard marker: grade 7+ worlds are deep, high-heat dives — an
+    // amber triangle above the disc, explained in the legend.
+    if (p.grade >= 7) {
+      ctx.fillStyle = '#ffb52e';
+      ctx.beginPath();
+      ctx.moveTo(px, py - r - 16);
+      ctx.lineTo(px - 7, py - r - 4);
+      ctx.lineTo(px + 7, py - r - 4);
+      ctx.closePath();
+      ctx.fill();
+    }
     // Ring the planet the ship is nearest, and the plotted destination.
     if (p.index === state.currentPlanet) {
       ctx.strokeStyle = '#ffffff';
@@ -595,8 +683,19 @@ export function drawTitle(ctx) {
 
 /** End screen: win (ATLAS COMPLETE) or lose (hull 0 / stranded). */
 export function drawEnd(ctx, state) {
-  ctx.fillStyle = 'rgba(8,5,18,0.86)';
+  // R2: overlay alpha 0.52 (was 0.86) so the world, the ship and the Far
+  // Light stay visible behind the win text — the R1 shot was a black
+  // text screen. A semi-opaque panel behind the text block keeps the
+  // proof numbers fully legible over the bright world.
+  ctx.fillStyle = 'rgba(8,5,18,0.52)';
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  ctx.fillStyle = 'rgba(8,5,18,0.78)';
+  ctx.beginPath();
+  ctx.roundRect(200, 148, 880, 316, 12);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,154,60,0.4)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
   const won = state.phase === 'win';
   ctx.fillStyle = won ? '#ffd76a' : '#ff5a4a';
   ctx.font = 'bold 52px sans-serif';
@@ -605,15 +704,27 @@ export function drawEnd(ctx, state) {
   ctx.fillStyle = '#e8f2ff';
   ctx.font = '22px sans-serif';
   ctx.fillText(won ? '96/96 sites surveyed — the Far Light is reached. Grade S.' : state.endReason, VIEW_W / 2, 268);
+  // RELICS: the held count alone misreads — 4/40 looks like only 4
+  // relics were ever found. The mission finds all 40 and spends 36 on
+  // upgrades (2/4/6 per tier x 9 tiers), so the line states held, found
+  // and spent, matching the README score section.
+  let spent = 0;
+  for (const track of ['scoop', 'shield', 'tank']) {
+    const tier = state.upgrades?.[track] ?? 0;
+    for (let t = 0; t < tier; t += 1) spent += UPGRADE_COSTS[t];
+  }
+  const found = state.relics + spent;
   ctx.font = '20px sans-serif';
-  ctx.fillText(`SCORE ${state.score}  ·  DATA ${state.data}  ·  BANKED ${state.bankedTotal} FUEL  ·  RELICS ${state.relics}/40  ·  TIME ${state.time.toFixed(0)}s`, VIEW_W / 2, 330);
+  ctx.fillText(`SCORE ${state.score}  ·  DATA ${state.data}  ·  BANKED ${state.bankedTotal} FUEL  ·  TIME ${state.time.toFixed(0)}s`, VIEW_W / 2, 322);
+  ctx.fillStyle = '#ffd76a';
+  ctx.fillText(`RELICS ${state.relics} HELD / ${found} FOUND (${spent} SPENT ON UPGRADES)`, VIEW_W / 2, 356);
   const up = state.upgrades ?? { scoop: 0, shield: 0, tank: 0 };
   ctx.font = '18px sans-serif';
   ctx.fillStyle = '#2ec4b6';
-  ctx.fillText(`UPGRADES — SCOOP T${up.scoop} · SHIELD T${up.shield} · TANK T${up.tank}  ·  SITES ${state.atlas}/96`, VIEW_W / 2, 366);
+  ctx.fillText(`UPGRADES — SCOOP T${up.scoop} · SHIELD T${up.shield} · TANK T${up.tank}  ·  SITES ${state.atlas}/96`, VIEW_W / 2, 392);
   ctx.fillStyle = '#ffd76a';
   ctx.font = 'bold 22px sans-serif';
-  ctx.fillText('Press R to fly again', VIEW_W / 2, 410);
+  ctx.fillText('Press R to fly again', VIEW_W / 2, 436);
   ctx.textAlign = 'left';
 }
 
