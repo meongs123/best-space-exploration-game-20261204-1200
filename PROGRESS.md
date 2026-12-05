@@ -498,15 +498,21 @@ round (coordinator).
 | Item | Measured (fix round) |
 |---|---|
 | Shot 1 (`?shot=1`) | frozen, 1380 steps, depth 26.01 m, +312 FUEL/s, pending 339, heat 28, hull 100, atlas 4/96, relics 2, score 618, data 518 — unchanged (render lift only) |
-| Shot 2 (`?shot=2`) | frozen, 1066 steps, `chartOpen:true`, `chartCompact:true`, atlas 4/96, score 618, relics 2; compact chart: 2x textured discs, name-only labels |
+| Shot 2 (`?shot=2`) | frozen, 1066 steps, `chartOpen:true`, `chartCompact:true`, atlas 4/96, score 618, relics 2; compact chart: 2x textured discs, name-only labels — **fix round 2: Ivory now named** (label flipped below its disc, pill y 248..263, clears Far Light's disc; all 12 names present) |
 | Shot 3 (`?shot=3`, BANK on Verdant) | frozen, 1944 steps, BANKED +757, heat 57.1, hull 100, atlas 4/96, score 721, data 596, banked 757, relics 1, fuel 1000/1000 (before bank 243.0, clipped 0.0), banner "BANK IT AT THE RIM", popup "BANKED +757 FUEL", HEAT "BANKED ✓" |
-| Shot 4 (`?shot=4`) | frozen, 43080 steps, win, atlas 96/96, score 13848, data 13215, banked 4333, relics 4 held / 40 found (36 spent), fuel 918, hull 100, time 718 s — unchanged |
+| Shot 4 (`?shot=4`) | frozen, 43080 steps, win, atlas 96/96, score 13848, data 13215, banked 4333, relics 4 held / 40 found (36 spent), fuel 918, hull 100, time 718 s — **fix round 2: re-captured from current code; log now reads "Relic found at Far Light Vent (40/40)", coherent with the win panel** |
 | Probes | **36/36 PASS** (`node probes/probe.mjs`) — shot-2 probe now asserts compact chart, shot-3 probe asserts Verdant + clipped ≤0.1 + Verdant log lines; world hash still 51664ad0 |
 | Verify-live | **6/6 PASS** (`node probes/verify-live.mjs`, server 8123) — N1-60 idle hull 100, WIN live ?shot=4 grade S 13848, LOSE-H hull 0, LOSE-S stranded, UPGR buy T1+T2 / T3 refuses, COLL minDist ≥ radius; 0 console errors |
-| Captures | all 4 shots 2× byte-identical, 0 console errors; sizes 109,140 / 59,411 / 95,750 / 96,605 B (all ≤256 KiB) |
-| `game/` size | 152,372 B, 11 files, `index.html` 1,247 B |
+| Captures | all 4 shots 2× byte-identical, 0 console errors; sizes 109,140 / 59,852 / 95,750 / 96,998 B (all ≤256 KiB) — shots 1+3 byte-identical to the R2 commit, shots 2+4 re-rendered (see fix round 2 below) |
+| `game/` size | **154,171 B**, 11 files, `index.html` 1,247 B (measured `du -sb game` after fix round 2; 152,863 B at `55958d6` per Re-QC — the Fixer's 152,372 B was a mis-measure) |
 | 300 px readability (re-checked) | shot 1: title + big numbers read; shot 2: title + subtitle + 12 textured discs read, names caption-scale; shot 3: "BANK IT AT THE RIM" / "BANKED +757 FUEL" two clean lines + 1000/721 read; shot 4: "ATLAS COMPLETE" reads, proof digits full-size only (see docs note) |
 | Remaining defects (honest) | Palette still ~2.5x darker than reference (finding 4 partial — re-skin out of scope). Chart: Amber/Obsidian name pills stack 19 px apart; Azure/Rust discs touch at the edge (both readable, full size + 300 px). Shot 3 bank lands exactly at the cap (243.0+757=1000.0) — clipped 0.0, but zero margin; any restage must re-check the snapshot. Blind panel still not run (coordinator / defer — no independent-judge tooling). Dossier stale (coordinator rebuilds; R1 dossier sha `82ace6db…` predates R2 + this round) |
+
+## Fix round 2 (Re-QC REVISION REQUIRED, 2 LOW items — both fixed, 5 Dec)
+
+1. **Shot 4 STALE (committed 96,605 B, sha `9799379d…`).** The previous Fixer captured shot 4 before the `3-scan.js` relic-counter fix and never re-captured: re-render was 96,998 B, sha `29a5ee05…`, diff exactly 163 px — log `(4/40)` → `(40/40)`. **Fix:** re-ran `capture.mjs` for shot 4 from current code; committed file is now 96,998 B, sha `29a5ee05cea1e3ab…`, 2× byte-identical, log reads `(40/40)` and matches the win panel "40 FOUND (36 SPENT)". No code change.
+2. **Shot 2: Ivory unnamed (11/12 worlds).** Ivory at (806,191), r2 52, flipped above (Far Light blocks below by the r+70 heuristic), label baseline y=93 → skipped by the `ln.y < 100` guard. The guard could NOT just be relaxed: the pill (y 82..97, x 778..834) would sit on the subtitle (x 423..857, glyphs y 76..90) and cover "WORLDS". **Fix** (`game/src/5-hud.js`, compact-only): when the above-label would be guard-skipped and the below pill clears every neighbour disc (circle-rect test), flip below — Ivory's pill now sits at y 248..263, clearing Far Light's disc by ≥24 px. Fires only for Ivory in compact mode (the only above-label under y=100); live in-game chart untouched. Re-captured shot 2: 59,852 B, sha `60e00d0b…`, 2× byte-identical; all 12 names present at full size, clean at 300 px.
+3. **Process note:** the first capture run in this round silently hit a STALE server — PID 19797 (from the Re-QC run, serving `/tmp/rqc/repo-copy`) still held port 8123, so my `serve.ts --port 8123` died with EADDRINUSE and shot 2 came back byte-identical to the stale commit. Killed the stale server, served the real repo on 8123, re-ran everything. Lesson: always `curl` the served file and confirm it contains your change before trusting a capture.
 
 ## Bugs found and fixed in R2
 

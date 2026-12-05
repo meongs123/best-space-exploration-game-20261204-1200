@@ -550,6 +550,31 @@ export function drawChart(ctx, world, state) {
         if (Math.abs(qp.x - px) < 130 && qp.y < py && py - qp.y < r + 70) { above = false; break; }
       }
     }
+    // R2 fix round 2 (Ivory): the flip above puts Ivory's name at y=93,
+    // skipped by the y<100 guard — and the pill (y 82..97, x 778..834)
+    // would sit on the subtitle (x 423..857, glyphs y 76..90), so the
+    // guard cannot just be relaxed. The below slot is actually free:
+    // the pill at y 248..263 clears Far Light's disc (its left edge is
+    // x>=858 at that height vs the pill's right edge x<=834). When the
+    // above label would be skipped and the below pill clears every
+    // neighbour disc, flip below. Fires only for Ivory in compact mode
+    // (the only above-label under y=100); live in-game labels untouched.
+    if (compact && above && py - (r + 46) < 100) {
+      ctx.font = 'bold 15px sans-serif';
+      const w = ctx.measureText(lab.line1).width + 10;
+      const top = py + r + 16 - 11;
+      const bot = py + r + 16 + 4;
+      let clear = true;
+      for (const q of world.planets) {
+        if (q.index === p.index) continue;
+        const qp = chartPlanetPos(world, q);
+        const qr = compact ? qp.r * 2 : qp.r;
+        const nx = Math.max(px - w / 2, Math.min(qp.x, px + w / 2));
+        const ny = Math.max(top, Math.min(qp.y, bot));
+        if (Math.hypot(qp.x - nx, qp.y - ny) < qr) { clear = false; break; }
+      }
+      if (clear) above = false;
+    }
     const dir = above ? -1 : 1;
     // Above the disc the name reads first (top), so the offsets run
     // outward from the disc: name nearest the disc below, name farthest
