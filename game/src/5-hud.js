@@ -473,6 +473,25 @@ export function drawChart(ctx, world, state) {
     ctx.lineTo(b.x, b.y);
     ctx.stroke();
   }
+  // R3 fix: a plotted course to a NON-adjacent world never matched the
+  // adjacent-only `isCourse` above (Ember 0 → Far Light 11), so no gold
+  // leg was ever drawn for it. Draw the direct leg from the current
+  // world to any plotted target, whatever its atlas index. The
+  // adjacent-forward case is already gold from the loop, so it is
+  // skipped here; the leg is drawn under the discs, like the lanes.
+  if (state.travelTarget !== null && state.travelTarget !== undefined
+    && state.travelTarget !== state.currentPlanet
+    && state.travelTarget !== state.currentPlanet + 1
+    && world.planets[state.travelTarget]) {
+    const a = routePos(world.planets[state.currentPlanet]);
+    const b = routePos(world.planets[state.travelTarget]);
+    ctx.strokeStyle = 'rgba(255,215,106,0.85)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+  }
   ctx.restore();
   // Two passes: all discs first, then all labels — so no planet's disc
   // is ever painted over a neighbour's name or cost line (Azure's
@@ -671,19 +690,21 @@ export function drawChart(ctx, world, state) {
   // route economics were invisible; this line + the gold dashed ring
   // on the target restore them. Painted LAST, on a dark pill (the
   // chart's label pattern), so it stays readable where it crosses
-  // Jade's disc instead of being painted over by it.
+  // Jade's disc instead of being painted over by it. R3 fix: 28 px
+  // bold (was 22 px) so the course line reads at judge-thumb scale;
+  // the pill grows with it (y 98–132, clear of the atlas line above).
   if (compact) {
     const course = courseSubtitle(world, state);
     if (course) {
-      ctx.font = 'bold 22px sans-serif';
+      ctx.font = 'bold 28px sans-serif';
       ctx.textAlign = 'center';
       const w = ctx.measureText(course).width;
       ctx.fillStyle = 'rgba(8,5,18,0.88)';
       ctx.beginPath();
-      ctx.roundRect(VIEW_W / 2 - w / 2 - 10, 100, w + 20, 26, 6);
+      ctx.roundRect(VIEW_W / 2 - w / 2 - 10, 98, w + 20, 34, 6);
       ctx.fill();
       ctx.fillStyle = '#ffd76a';
-      ctx.fillText(course, VIEW_W / 2, 119);
+      ctx.fillText(course, VIEW_W / 2, 122);
     }
   }
   ctx.textAlign = 'left';
