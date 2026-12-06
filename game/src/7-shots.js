@@ -244,6 +244,12 @@ export function stageShot1(game) {
  * the live frame. The chart shows all 12 planets with their site
  * progress, the ship marker, and the travel cost to each world — proof
  * the atlas is a real map, not a title-screen drawing.
+ * R3: plot a REAL course to the Far Light (index 11, grade 8 Dawn)
+ * before opening the chart — the compact chart's course subtitle reads
+ * the live travelTarget + travelCostFor, and the gold dashed ring marks
+ * the destination. Fuel after the prescan (~280) covers the ~53 fuel
+ * cost + 25 reserve. The leg is NOT flown: the frame must show the
+ * chart, not the flight.
  */
 export function stageShot2(game) {
   game.reset();
@@ -254,11 +260,17 @@ export function stageShot2(game) {
   if (prescan.scanned < 4 || state.phase !== 'play') {
     return { steps: prescan.steps, depth: depthMeters(state.ship, ember), frozen: false, error: `chart staging scanned ${prescan.scanned}/4 sites`, atlas: state.atlas, chart: false };
   }
+  const target = world.planets[11];
+  const dist = Math.hypot(target.x - state.ship.x, target.y - state.ship.y);
+  const cost = travelCostFor(dist);
+  if (!game.setCourse(11)) {
+    return { steps: prescan.steps, depth: depthMeters(state.ship, ember), frozen: false, error: `could not plot course to Far Light (${cost} fuel)`, atlas: state.atlas, chart: false };
+  }
   state.chartOpen = true;
   // R2 fix: the compact chart — 2x discs, name-only labels, no legend
   // (drawChart, 5-hud.js). The live in-game chart is untouched.
   state.chartCompact = true;
-  return { steps: prescan.steps, depth: depthMeters(state.ship, ember), frozen: true, chart: state.chartOpen, chartCompact: state.chartCompact, atlas: state.atlas, score: state.score, relics: state.relics };
+  return { steps: prescan.steps, depth: depthMeters(state.ship, ember), frozen: true, chart: state.chartOpen, chartCompact: state.chartCompact, atlas: state.atlas, score: state.score, relics: state.relics, course: { target: 'Far Light', cost, dist: Math.round(dist) } };
 }
 
 /**
@@ -280,7 +292,7 @@ export function stageShot2(game) {
  * The R1 shot showed an empty log, ATLAS 0/96, SCORE 0 and no bank at
  * all; this frame is the named hook moment.
  */
-export function stageShot3(game) {
+export function stageShot3Verdant(game) {
   game.reset();
   const { world, state } = game;
   const verdant = world.planets[1];
@@ -378,6 +390,210 @@ export function stageShot3(game) {
     planet: 'Verdant',
     ...(bankSnap ?? {}),
     ...(ok ? {} : { error: `bank never landed (phase ${state.phase}, pending ${Math.floor(state.ship.pendingFuel)}, heat ${state.ship.heat.toFixed(1)})` }),
+  };
+}
+
+/**
+ * R3 helper: plot a real course to planet `index` and fly it with the
+ * waypoint autopilot, exactly as stageShot3Verdant does. Returns
+ * { ok, steps, why }.
+ */
+function flyLeg(game, index) {
+  const { world, state } = game;
+  if (!game.setCourse(index)) return { ok: false, steps: 0, why: `setCourse to ${world.planets[index]?.name ?? index} refused` };
+  let guard = 0;
+  let steps = 0;
+  while (state.travelTarget !== null && guard < 7200 && state.phase === 'play') {
+    const mv = readSteering(game.input, state, world);
+    game.step(mv.thrust, mv.steer);
+    steps += 1;
+    guard += 1;
+  }
+  const ok = state.travelTarget === null && state.phase === 'play';
+  return { ok, steps, why: ok ? '' : `never arrived at ${world.planets[index].name} (phase ${state.phase})` };
+}
+
+/**
+ * R3 helper: dive to `depthM` on `planet`, hold, climb out past the rim
+ * and freeze the instant the bank lands. Same descent/hold/exit shape
+ * as the R2 Verdant dive, with the exit rule switched by `hot`:
+ *  - hot=false (R2 rule): leave when pending >= minPending OR heat >
+ *    exitHeat — the haul lands whole at heat ~57-62.
+ *  - hot=true (R3 final dive): leave only when pending >= minPending
+ *    AND heat >= exitHeat — pending is ~12x heat per metre-grade, so
+ *    the heat rule decides; the turn-around out of the dive adds
+ *    ~30 heat, so exitHeat 40 lands the bank at heat ~75 with a haul
+ *    of ~900. Safety: heat > 85 always exits (never ride to eject).
+ * Returns the dive's own bankSnap (fuelBeforeBank / banked / clipped).
+ */
+function diveAndBank(game, planet, depthM, exitHeat, minPending, hot, maxSteps) {
+  const { state } = game;
+  const bearing = Math.atan2(state.ship.y - planet.y, state.ship.x - planet.x);
+  const outer = planet.radius + 280;
+  const holdRadius = outer - (depthM / 100) * 280;
+  const hx = planet.x + Math.cos(bearing) * holdRadius;
+  const hy = planet.y + Math.sin(bearing) * holdRadius;
+  const ex = planet.x + Math.cos(bearing) * (outer + 160);
+  const ey = planet.y + Math.sin(bearing) * (outer + 160);
+  let phase = 'descend';
+  let steps = 0;
+  let bankSnap = null;
+  const cap = tankCapacity(state);
+  for (; steps < (maxSteps ?? MAX_STEPS); steps += 1) {
+    const near = nearestScannableSite(state, planet);
+    if (near) scanSite(state, planet, near);
+    if (state.lastBanked > 0 && state.time < state.lastBankedUntil && !state.inBand) {
+      return {
+        ok: true, steps, banked: state.lastBanked, heatAtBank: state.ship.heat,
+        fuel: Math.floor(state.ship.fuel), ...(bankSnap ?? {}),
+      };
+    }
+    const depth = depthMeters(state.ship, planet);
+    let move;
+    if (phase === 'descend') {
+      if (state.ship.heat > exitHeat || state.ship.heat > 85) phase = 'exit';
+      move = seekPoint(state, hx, hy, 75);
+      if (move.arrived) phase = 'hold';
+    } else if (phase === 'hold') {
+      const leave = hot
+        ? (state.ship.pendingFuel >= minPending && state.ship.heat >= exitHeat)
+        : (state.ship.pendingFuel >= minPending || state.ship.heat > exitHeat);
+      if (leave || state.ship.heat > 85) phase = 'exit';
+      move = seekPoint(state, hx, hy, 40);
+    } else {
+      move = seekPoint(state, ex, ey, 250);
+    }
+    const prevFuel = state.ship.fuel;
+    const prevBanked = state.bankedTotal;
+    game.step(move.thrust, move.steer);
+    if (bankSnap === null && state.bankedTotal > prevBanked) {
+      const banked = state.bankedTotal - prevBanked;
+      bankSnap = {
+        fuelBeforeBank: +prevFuel.toFixed(1), banked,
+        fuelAfterBank: +state.ship.fuel.toFixed(1),
+        clipped: Math.max(0, +(prevFuel + banked - cap).toFixed(1)),
+      };
+    }
+    if (state.phase !== 'play') break;
+  }
+  return {
+    ok: false, steps,
+    why: `no bank on ${planet.name} (phase ${state.phase}, pending ${Math.floor(state.ship.pendingFuel)}, heat ${state.ship.heat.toFixed(1)})`,
+    ...(bankSnap ?? {}),
+  };
+}
+
+/**
+ * R3 hot bank (stageShot3 primary): the R2 Verdant bank showed the
+ * moment but never the danger — heat 57° reads "BANKED ✓", safe.
+ * This staging plays a long prelude through the real rules so the
+ * final bank lands HOT and WHOLE:
+ *   Ember 8 scans + bank (fuel 400 -> ~915) -> Verdant 8 + bank
+ *   (-> 1000, intermediate clip noted in the report) -> Azure 8 ->
+ *   Rust 8 -> Jade 8 -> Coral, burn-down scans to fuel <= 100 ->
+ *   final grade-1 dive on Coral, exiting on heat >= 40, landing
+ *   heat ~75, BANKED +~900, clipped 0.
+ * Measured (Node, seed 20261204): heat 74.6, banked +898, fuel
+ * 975/1000, clipped 0, atlas 41/96, relics 16, score 6680, ~17k steps.
+ * Start fuel is 400 (not 1000): without the two intermediate banks
+ * the chain runs dry before Coral, and with them the fuel is high
+ * enough to need the burn-down — the recipe is tuned to the measured
+ * chain, and the dispatcher below validates the landing window.
+ * The intermediate Verdant bank clips ~394 fuel against the 1000 cap
+ * (bankedTotal counts the full pending — the game's own accounting);
+ * only the FINAL bank's clip is asserted zero, as in R2.
+ */
+export function stageShot3Hot(game) {
+  game.reset();
+  const { world, state } = game;
+  let steps = 0;
+  const fail = (error, extra) => ({
+    steps, depth: 0, frozen: false, error, atlas: state.atlas, heat: state.ship.heat,
+    ...(extra ?? {}),
+  });
+  const intermediateClips = [];
+
+  const ember = world.planets[0];
+  let r = scanSitesOn(game, ember, 8);
+  steps += r.steps;
+  if (r.scanned < 8 || state.phase !== 'play') return fail(`hot prelude scanned ${r.scanned}/8 sites on Ember`);
+  let d = diveAndBank(game, ember, 30, 55, 350, false);
+  steps += d.steps;
+  if (!d.ok) return fail(`hot prelude: Ember bank failed (${d.why})`);
+  intermediateClips.push(d.clipped ?? 0);
+
+  // Verdant 8 + bank, Azure 8, Rust 8, Jade 8 — each a real leg
+  // (setCourse + waypoint flight) and 8 real scans.
+  for (const [idx, bank] of [[1, true], [2, false], [3, false], [9, false]]) {
+    const planet = world.planets[idx];
+    const leg = flyLeg(game, idx);
+    steps += leg.steps;
+    if (!leg.ok) return fail(`hot prelude: ${leg.why}`);
+    r = scanSitesOn(game, planet, 8);
+    steps += r.steps;
+    if (r.scanned < 8 || state.phase !== 'play') {
+      return fail(`hot prelude scanned ${r.scanned}/8 sites on ${planet.name}`);
+    }
+    if (bank) {
+      d = diveAndBank(game, planet, 30, 55, 350, false);
+      steps += d.steps;
+      if (!d.ok) return fail(`hot prelude: ${planet.name} bank failed (${d.why})`);
+      intermediateClips.push(d.clipped ?? 0);
+    }
+  }
+
+  // Coral (grade 1): burn-down scans until the tank is low enough
+  // that the final ~900 haul fits under the 1000 cap.
+  const leg = flyLeg(game, 8);
+  steps += leg.steps;
+  if (!leg.ok) return fail(`hot prelude: ${leg.why}`);
+  const coral = world.planets[8];
+  let burn = 0;
+  while (state.ship.fuel > 100 && state.phase === 'play' && burn < 8) {
+    r = scanSitesOn(game, coral, 1);
+    steps += r.steps;
+    burn += 1;
+    if (r.scanned < 1) break;
+  }
+  if (state.phase !== 'play') return fail('hot prelude: ship left play during the Coral burn-down');
+
+  d = diveAndBank(game, coral, 30, 40, 350, true, 60 * 300);
+  steps += d.steps;
+  if (!d.ok) return fail(`hot final dive failed (${d.why})`, { intermediateClips });
+  const ok = state.lastBanked > 0;
+  return {
+    steps, depth: depthMeters(state.ship, coral), frozen: ok,
+    heat: state.ship.heat, banked: state.lastBanked, atlas: state.atlas,
+    score: state.score, relics: state.relics, fuel: Math.floor(state.ship.fuel),
+    planet: 'Coral', intermediateClips,
+    ...(d.fuelBeforeBank !== undefined ? {
+      fuelBeforeBank: d.fuelBeforeBank, clipped: d.clipped,
+      fuelAfterBank: d.fuelAfterBank,
+    } : {}),
+    ...(ok ? {} : { error: 'hot bank never landed' }),
+  };
+}
+
+/**
+ * Stage shot 3 (the BANK moment): try the R3 hot bank first — the bank
+ * landing at heat 70-79 with a haul of 800-1000 and zero clip. If the
+ * hot staging misses the window (or fails outright), fall back to the
+ * proven R2 Verdant bank (BANKED +757, heat 57°) rather than shipping
+ * a frame that shows neither the bank nor the heat. The fallback is
+ * marked in the report so the builder can see which one shipped.
+ */
+export function stageShot3(game) {
+  const hot = stageShot3Hot(game);
+  if (hot.frozen && hot.heat >= 70 && hot.heat < 80 && hot.banked >= 800 && hot.banked <= 1000 && (hot.clipped ?? 1) <= 0.1) {
+    return { ...hot, staging: 'hot' };
+  }
+  const r2 = stageShot3Verdant(game);
+  return {
+    ...r2, fallback: true, staging: 'r2-verdant',
+    hotAttempt: {
+      frozen: hot.frozen, heat: hot.heat, banked: hot.banked,
+      clipped: hot.clipped, error: hot.error,
+    },
   };
 }
 

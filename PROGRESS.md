@@ -545,3 +545,64 @@ round (coordinator).
    found, 36 spent on 9 upgrade tiers, 4 held) but read as "only 4
    found". Fixed: the line now states held/found/spent, and the
    overlay is 0.52 + a text panel so the world stays visible.
+
+## R3 (screenshot-only iteration, 6 Dec — slot terakhir, deadline 01:00 WIB 7 Des)
+
+Diagnosis: `R3-DIAGNOSIS.md` (workdir). R2 fell to rank 1000/11,434,
+59.23% (R1: 431/8,971, 68.33%) — but the drop cannot be attributed to
+screenshots alone (field +2,463 entries, blind pairwise draws, band
+995→1005 only 849 points). R3 therefore changes ONLY the two
+information gaps the diagnosis verified against source: (1) route
+costs invisible on the R2 chart, (2) heat never shown as a threat
+anywhere on the R2 sheet. Everything else = R2 byte-identical.
+
+### What changed (code, minimal)
+
+- `game/src/5-hud.js`: `courseSubtitle(world, state)` — pure helper,
+  returns `COURSE SET — {TARGET} · ~{cost} FUEL` from live
+  `travelCostFor()` on the live ship→target distance, or null with no
+  course (live in-game chart unchanged). `drawChart` paints it in
+  compact mode only, bold 22 px gold on a dark pill under the atlas
+  line, painted LAST so it sits above Jade's disc instead of under it
+  (first paint was hidden behind Jade — caught by visual QC, fixed,
+  re-captured). No other HUD change.
+- `game/src/7-shots.js`: `stageShot2` plots a real course to the Far
+  Light (index 11) via `game.setCourse(11)` after the 4-site prescan,
+  then opens the compact chart (leg NOT flown). `stageShot3` tries the
+  hot bank first (`stageShot3Hot`, new) and falls back to the proven R2
+  Verdant bank (`stageShot3Verdant`, the old body, unchanged) if the
+  hot window misses — fallback is marked in `__shotReport`.
+  `diveAndBank` helper shares the R2 dive shape; the hot exit rule is
+  pending ≥350 AND heat ≥40 (the turn-around out of a dive adds ~30
+  heat, so exitHeat 40 lands ~75). No change to seed/world, vendor,
+  `main.ts`, or LICENSE.
+- `probes/capture.mjs`: `NAMES` → `01-cover.jpg`, `02-atlas.jpg`,
+  `03-bank.jpg`, `04-complete.jpg`. `shots.json`: same names + queries.
+  Old R2 screenshot files removed from `screenshots/` (dossier cap is
+  4 files); they remain in git history at `86e39e8`.
+
+### Hot-bank recipe (measured, seed 20261204 — start fuel is 400, not 1000)
+
+Ember 8 scans + bank (749, heat 62.2, clipped 0) → Verdant 8 + bank
+(753, heat 56.8) → Azure 8 → Rust 8 → Jade 8 → Coral, burn-down scans
+to fuel ≤100 → final grade-1 dive on Coral, exit on heat ≥40. The
+intermediate Verdant bank clips 393.7 fuel against the 1000 cap
+(fuel-before 640.7 + 753) — `bankedTotal` counts the full pending
+(the game's own accounting, same as the mission driver); only the
+FINAL bank's clip is asserted zero, as in R2. Without the two
+intermediate banks the chain runs dry before Coral; with them the
+burn-down is what makes the final haul fit.
+
+| Item | Measured (R3) |
+|---|---|
+| Shot 1 (`?shot=1`, `01-cover.jpg`) | frozen, 1380 steps, depth 26.01 m, +312 FUEL/s, pending 339, heat 28, hull 100, atlas 4/96, relics 2, score 618, data 518 — **byte-identical to R2** (sha `52232042…`, re-captured 2× from current code) |
+| Shot 2 (`?shot=2`, `02-atlas.jpg`) | frozen, 1066 steps, `chartOpen:true`, `chartCompact:true`, atlas 4/96, score 618, relics 2; **course Ember → Far Light, 60 fuel (10,136 u)** — the R1 label's "~54" was measured from a different ship position; the live cost after the prescan is 60, computed by `travelCostFor`, never hardcoded. Subtitle `COURSE SET — FAR LIGHT · ~60 FUEL` + gold dashed ring on Far Light + white ring on Ember |
+| Shot 3 (`?shot=3`, `03-bank.jpg`) | frozen, 17,005 steps, **HOT BANK +898 on Coral, heat 74.6, hull 100, atlas 41/96, relics 16, score 6680, data 5640, bankedTotal 2400, fuel 975/1000 (before bank 77.5, clipped 0.0)**, banner "BANK IT AT THE RIM", popup "BANKED +898 FUEL", HEAT 74° + yellow bar ~3/4 + "BANKED ✓"; log last 4: Arrived Coral, Surveyed Coral Shelf +116, Relic found (16/40), Banked +898. Staging `hot` (fallback NOT used) |
+| Shot 4 (`?shot=4`, `04-complete.jpg`) | frozen, 43080 steps, win, atlas 96/96, score 13848, data 13215, banked 4333, relics 4 held / 40 found (36 spent), fuel 918, hull 100, time 718 s — **byte-identical to R2** (sha `29a5ee05…`, re-captured 2× from current code) |
+| Probes | **38/38 PASS** (`node probes/probe.mjs`) — shot-2 probe asserts Far Light course + live subtitle string; shot-3 probe asserts hot window (heat 70–79, banked 840–950, clipped ≤0.1, atlas ≥32); fallback probe asserts the R2 Verdant bank still stages (+757, heat 57.1, clipped 0); world hash still 51664ad0 |
+| Verify-live | **6/6 PASS** (`node probes/verify-live.mjs`, server 8123) — N1-60 idle hull 100, WIN live ?shot=4 grade S 13848, LOSE-H hull 0, LOSE-S stranded, UPGR buy T1+T2 / T3 refuses, COLL minDist ≥ radius; 0 console errors |
+| Live regression | **PASS** (`node probes/live-repro.mjs`, server 8123) — N1: arrived Verdant, idle 30 s maxDepth 0 / maxHeat 0 / hull 100; N2: depth-90 click refused (TOO DEEP banner, 0 ejects), forced dive-90 maxDepth 80.3 / maxHeat 94 / 1 eject / hull 85; N3: 3× dive-26 + prompt exit, maxDepth 35.7 / 35.2 / 34.3, 0 ejects, hull 100; 0 console errors |
+| Captures | all 4 shots 2× byte-identical, 0 console errors; sizes 109,140 / 66,328 / 99,698 / 96,998 B (all 1280×720 JPEG, ≤256 KiB) |
+| Dossier | `MAKEFUN_OUTPUT_DIR=out node main.ts` run 2×, **byte-identical** (sha `3af7b1d4…`, 664,633 B); images in order 01-cover, 02-atlas, 03-bank, 04-complete; cover index 0. `vendor/makefun-game.ts`, `main.ts`, LICENSE unchanged (`git diff` empty). No external references in `game/` (no http(s) URLs, relative imports only, system sans-serif) |
+| Contact sheet | `r3-diagnosis/contact-r3.jpg` (768×480) + 248 px thumbs — viewed: cover shows ship + rim + planet + HUD numbers; chart shows title + 12 discs + gold course line + Far Light gold ring; bank shows banner + BANKED +898 + 74° yellow bar; win shows ATLAS COMPLETE panel. Each thumb adds information, none repeats the same scene |
+| Remaining defects (honest) | Palette still ~2.5x darker than the reference (R2 finding 4, re-skin out of scope). Chart: Amber/Obsidian name pills stack (pre-existing R2, both readable). Shot 2 course line reads as a gold line at 248 px, words only at full size (22 px — same scale as the R2 atlas subtitle). Shot 3 "banked 2400" counts the clipped 393.7 from the intermediate Verdant bank (game accounting; the frame's own bank clipped 0). Cover heat still reads "cool" 28° — heat-as-threat lives in shot 3 only, by design (the cover freeze window cannot show high heat without breaking determinism). Blind panel still not run. |

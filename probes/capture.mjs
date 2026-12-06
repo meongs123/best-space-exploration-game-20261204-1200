@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 
 const BASE = 'http://localhost:8123/index.html';
-const NAMES = { 1: '1-cover-skim.jpg', 2: '2-chart.jpg', 3: '3-heat.jpg', 4: '4-win.jpg' };
+const NAMES = { 1: '01-cover.jpg', 2: '02-atlas.jpg', 3: '03-bank.jpg', 4: '04-complete.jpg' };
 const wanted = process.argv.slice(2).map(Number).filter((n) => n >= 1 && n <= 4);
 const shots = wanted.length ? wanted : [1, 2, 3, 4];
 

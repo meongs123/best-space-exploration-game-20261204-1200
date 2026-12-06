@@ -14,9 +14,9 @@ import {
   buyUpgrade, upgradeCost, heatCapacity, tankCapacity, UPGRADE_COSTS,
 } from '../game/src/2-skim.js';
 import { nearestScannableSite, scanSite, atlasCount } from '../game/src/3-scan.js';
-import { stageShot } from '../game/src/7-shots.js';
+import { stageShot, stageShot3Verdant } from '../game/src/7-shots.js';
 import { attachDriver } from '../game/src/8-driver.js';
-import { chartPlanetPos, chartPlanetAt, chartLabels } from '../game/src/5-hud.js';
+import { chartPlanetPos, chartPlanetAt, chartLabels, courseSubtitle } from '../game/src/5-hud.js';
 import { createInput, readSteering } from '../game/src/6-input.js';
 
 const DT = 1 / 60;
@@ -424,35 +424,68 @@ probe('shots R2: shot 1 freezes mid-skim with 4+ scans in the log (cover progres
   console.log(`  measured: shot 1 frozen at depth ${rep.depth.toFixed(2)} m, atlas ${rep.atlas}/96, score ${rep.score}, relics ${rep.relics}, log ${game.state.log.length} entries`);
 });
 
-probe('shots R2: shot 2 freezes with the chart open and 4+ scans', () => {
+probe('shots R3: shot 2 freezes with the chart open, a real course to the Far Light plotted', () => {
   const game = nodeGame();
   const rep = stageShot('2', game);
   assert.equal(rep.frozen, true, `shot 2 did not freeze: ${JSON.stringify(rep)}`);
   assert.equal(game.state.chartOpen, true, 'chart must be open in shot 2');
   assert.equal(game.state.chartCompact, true, 'shot 2 must use the compact chart (2x discs, name-only labels)');
   assert.ok(game.state.atlas >= 4, `chart atlas ${game.state.atlas}/96 — Ember must read 4/8, not 1/8`);
-  console.log(`  measured: shot 2 frozen, compact chart open, atlas ${rep.atlas}/96, score ${rep.score}`);
+  // R3: a REAL course is plotted (fuel deducted, travelTarget set) and
+  // the compact subtitle reads the live cost, never a hardcoded number.
+  assert.equal(game.state.travelTarget, 11, `travelTarget ${game.state.travelTarget} — the course must be set to the Far Light (11)`);
+  assert.ok(rep.course, `no course in the shot-2 report: ${JSON.stringify(rep)}`);
+  assert.equal(rep.course.target, 'Far Light', `course target ${rep.course.target}`);
+  const dist = Math.hypot(game.world.planets[11].x - game.state.ship.x, game.world.planets[11].y - game.state.ship.y);
+  assert.equal(rep.course.cost, travelCostFor(dist), `course cost ${rep.course.cost} != travelCostFor(${Math.round(dist)} u)`);
+  const sub = courseSubtitle(game.world, game.state);
+  assert.equal(sub, `COURSE SET — FAR LIGHT · ~${rep.course.cost} FUEL`, `subtitle "${sub}"`);
+  assert.ok(game.state.log.some((e) => e.text.startsWith('Course set: Ember → Far Light')), 'no course-set line in the log');
+  console.log(`  measured: shot 2 frozen, compact chart open, atlas ${rep.atlas}/96, score ${rep.score}, course Ember → Far Light ${rep.course.cost} fuel (${rep.course.dist} u), subtitle "${sub}"`);
 });
 
-probe('shots R2: shot 3 freezes on the bank — BANKED +n, log 4+, heat hot', () => {
+probe('chart: courseSubtitle is null with no course, live once plotted (R3)', () => {
+  const world = generateWorld(SEED);
+  const state = createInitialState(world);
+  assert.equal(courseSubtitle(world, state), null, 'subtitle must be null with no course plotted');
+  state.travelTarget = 11;
+  const dist = Math.hypot(world.planets[11].x - state.ship.x, world.planets[11].y - state.ship.y);
+  assert.equal(courseSubtitle(world, state), `COURSE SET — FAR LIGHT · ~${travelCostFor(dist)} FUEL`, 'subtitle must read the live cost');
+  console.log(`  measured: no course → null; course to Far Light → "COURSE SET — FAR LIGHT · ~${travelCostFor(dist)} FUEL"`);
+});
+
+probe('shots R3: shot 3 freezes on the HOT bank — heat 70-79, haul 840-950, zero clip', () => {
   const game = nodeGame();
   const rep = stageShot('3', game);
   assert.equal(rep.frozen, true, `shot 3 did not freeze on the bank: ${JSON.stringify(rep)}`);
-  assert.ok(rep.banked > 0, `no bank landed: ${JSON.stringify(rep)}`);
+  assert.equal(rep.staging, 'hot', `shot 3 shipped the ${rep.staging ?? 'unknown'} staging, not the hot bank: ${JSON.stringify(rep.hotAttempt ?? rep)}`);
+  assert.ok(rep.banked >= 840 && rep.banked <= 950, `banked +${rep.banked} — the hot haul must be 840-950`);
+  assert.ok(rep.heat >= 70 && rep.heat < 80, `heat ${rep.heat.toFixed(1)} at the bank — must land in the HOT window 70-79 (HOT label starts at 55, OVERHEAT! at 85)`);
   assert.equal(game.state.banner, 'BANK IT AT THE RIM', `banner ${game.state.banner} — the bank moment must be named`);
   assert.ok(game.state.popup && game.state.popup.startsWith('BANKED +'), `popup ${game.state.popup}`);
-  assert.ok(game.state.atlas >= 4, `bank-shot atlas ${game.state.atlas}/96 — the log must show real progress`);
+  assert.ok(game.state.atlas >= 32, `bank-shot atlas ${game.state.atlas}/96 — the prelude must show real progress (32+ sites)`);
   assert.ok(game.state.log.length >= 4, `bank-shot log has ${game.state.log.length} entries, need 4`);
-  assert.ok(game.state.ship.heat > 40, `heat ${game.state.ship.heat.toFixed(1)} at the bank — the dive price must still show`);
+  assert.ok(game.state.score > 3000, `bank-shot score ${game.state.score} — must read non-trivial`);
   assert.equal(game.state.ship.hull, 100, `hull ${game.state.ship.hull} — the bank staging must never eject`);
-  // R2 fix: the bank shot is staged on VERDANT now (not Ember — shots
-  // 1 and 3 were near-duplicates), and the haul must FIT the tank:
-  // the R2 Ember staging clipped 167 fuel (274.4 + 893.3 vs cap 1000).
-  assert.equal(rep.planet, 'Verdant', `bank planet ${rep.planet} — must be Verdant, not Ember`);
-  assert.ok(game.state.log.some((e) => e.text.includes('Verdant')), 'bank-shot log must show the Verdant surveys');
+  assert.equal(rep.planet, 'Coral', `bank planet ${rep.planet} — the hot dive is grade-1 Coral, not Verdant`);
+  assert.ok(game.state.log.some((e) => e.text.includes('Coral')), 'bank-shot log must show the Coral surveys');
   assert.ok(typeof rep.fuelBeforeBank === 'number', `no fuel-before-bank snapshot: ${JSON.stringify(rep)}`);
   assert.ok(rep.clipped <= 0.1, `bank clipped ${rep.clipped} fuel against the cap (fuel before ${rep.fuelBeforeBank} + banked ${rep.banked}) — the haul must land whole`);
-  console.log(`  measured: shot 3 BANKED +${rep.banked} fuel on ${rep.planet}, heat ${game.state.ship.heat.toFixed(1)}, atlas ${rep.atlas}/96, score ${rep.score}, fuel ${rep.fuel} (before bank ${rep.fuelBeforeBank}, clipped ${rep.clipped})`);
+  assert.ok(rep.fuel < 1000, `fuel ${rep.fuel} — the tank must not read full-capped at the bank`);
+  console.log(`  measured: shot 3 HOT BANK +${rep.banked} fuel on ${rep.planet}, heat ${game.state.ship.heat.toFixed(1)}, atlas ${rep.atlas}/96, score ${rep.score}, fuel ${rep.fuel} (before bank ${rep.fuelBeforeBank}, clipped ${rep.clipped}), relics ${rep.relics}`);
+});
+
+probe('shots R3: fallback Verdant bank still stages (R2 numbers) if the hot bank misses', () => {
+  const game = nodeGame();
+  const rep = stageShot3Verdant(game);
+  assert.equal(rep.frozen, true, `fallback Verdant bank did not freeze: ${JSON.stringify(rep)}`);
+  assert.ok(rep.banked > 0, `no bank landed: ${JSON.stringify(rep)}`);
+  assert.equal(rep.planet, 'Verdant', `fallback bank planet ${rep.planet} — must be Verdant`);
+  assert.ok(typeof rep.fuelBeforeBank === 'number', `no fuel-before-bank snapshot: ${JSON.stringify(rep)}`);
+  assert.ok(rep.clipped <= 0.1, `fallback bank clipped ${rep.clipped} fuel — the R2 haul must land whole`);
+  assert.ok(game.state.ship.heat > 40, `heat ${game.state.ship.heat.toFixed(1)} at the fallback bank — the dive price must still show`);
+  assert.equal(game.state.ship.hull, 100, `hull ${game.state.ship.hull} — the fallback staging must never eject`);
+  console.log(`  measured: fallback BANKED +${rep.banked} fuel on ${rep.planet}, heat ${game.state.ship.heat.toFixed(1)}, atlas ${rep.atlas}/96, score ${rep.score}, fuel ${rep.fuel} (before bank ${rep.fuelBeforeBank}, clipped ${rep.clipped})`);
 });
 
 probe('mission: full playthrough wins — ATLAS COMPLETE 96/96 at the Far Light', () => {

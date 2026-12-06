@@ -368,6 +368,21 @@ export function chartLabels(world, state) {
   });
 }
 
+/**
+ * R3: the plotted course as one live subtitle line for the compact
+ * chart: "COURSE SET — {TARGET} · ~{cost} FUEL". The cost is
+ * travelCostFor() on the live ship→target distance — the same number
+ * setCourse charged — never a hardcoded value. Returns null when no
+ * course is plotted, so the live in-game chart (no course) is unchanged.
+ */
+export function courseSubtitle(world, state) {
+  if (state.travelTarget === null || state.travelTarget === undefined) return null;
+  const target = world.planets[state.travelTarget];
+  if (!target) return null;
+  const dist = Math.hypot(target.x - state.ship.x, target.y - state.ship.y);
+  return `COURSE SET — ${target.name.toUpperCase()} · ~${travelCostFor(dist)} FUEL`;
+}
+
 export function drawChart(ctx, world, state) {
   // Compact mode (shot 2 only): 2x discs, name-only labels, no legend —
   // see the subtitle/disc/label passes below. Declared up here because
@@ -413,6 +428,9 @@ export function drawChart(ctx, world, state) {
     ctx.fillStyle = '#e8f2ff';
     ctx.font = 'bold 20px sans-serif';
     ctx.fillText(`ATLAS ${state.atlas}/96  ·  RELICS ${state.relics} HELD  ·  12 WORLDS`, VIEW_W / 2, 90);
+    // R3: the plotted course line is painted at the END of drawChart
+    // (see below) — painted here it would sit UNDER Jade's disc, which
+    // overlaps the subtitle band and hides "FAR LIGHT".
   } else {
     ctx.fillStyle = '#e8f2ff';
     ctx.font = '16px sans-serif';
@@ -648,6 +666,26 @@ export function drawChart(ctx, world, state) {
   ctx.beginPath();
   ctx.arc(layout.cx + state.ship.x * layout.scale, layout.cy + state.ship.y * layout.scale, compact ? 7 : 5, 0, Math.PI * 2);
   ctx.fill();
+  // R3: the plotted course, as one live line under the atlas line —
+  // the compact chart dropped the per-planet cost lines in R2, so the
+  // route economics were invisible; this line + the gold dashed ring
+  // on the target restore them. Painted LAST, on a dark pill (the
+  // chart's label pattern), so it stays readable where it crosses
+  // Jade's disc instead of being painted over by it.
+  if (compact) {
+    const course = courseSubtitle(world, state);
+    if (course) {
+      ctx.font = 'bold 22px sans-serif';
+      ctx.textAlign = 'center';
+      const w = ctx.measureText(course).width;
+      ctx.fillStyle = 'rgba(8,5,18,0.88)';
+      ctx.beginPath();
+      ctx.roundRect(VIEW_W / 2 - w / 2 - 10, 100, w + 20, 26, 6);
+      ctx.fill();
+      ctx.fillStyle = '#ffd76a';
+      ctx.fillText(course, VIEW_W / 2, 119);
+    }
+  }
   ctx.textAlign = 'left';
 }
 

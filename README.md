@@ -126,14 +126,18 @@ the shop screen says so on every row.
   fraction on the cover 4.7% (was ~40%). Chart labels sit on dark
   pills and never cover another planet's name (flip above + sideways
   slide when blocked).
-- Probes: **33/33 PASS** (`node22 probes/probe.mjs`) — world hash
+- Probes: **38/38 PASS** (`node probes/probe.mjs`) — world hash
   still **51664ad0**. Live verification (`probes/verify-live.mjs`):
   **6/6 PASS** (N1-60, win, lose hull-0, lose stranded, upgrades
   buy, collision). Live regression (`probes/live-repro.mjs`): N1/N2/N3
   all pass, 0 console errors.
 - Screenshots (all 1280×720, ≤256 KiB, each captured 2× byte-identical):
-  `1-cover-skim.jpg` (110,154 B), `2-chart.jpg` (70,348 B),
-  `3-heat.jpg` (106,363 B), `4-win.jpg` (96,373 B).
+  `01-cover.jpg` (109,140 B), `02-atlas.jpg` (66,328 B),
+  `03-bank.jpg` (99,698 B), `04-complete.jpg` (96,998 B).
+  R3 (6 Dec): shots 1+4 are the R2 frames byte-identical; shot 2
+  plots a real course to the Far Light (60 fuel) with a live course
+  subtitle; shot 3 is a hot bank on Coral (BANKED +898, heat 74.6°,
+  clipped 0) after a 41-site prelude — see PROGRESS.md.
 - Gate visual §4.6 (PLAYBOOK-AAA): **QC3 7/10, Red Team 5/10** —
   the builder's own 10/10 on the letter of the criteria was not
   upheld by independent review (see PROGRESS.md for the honest
